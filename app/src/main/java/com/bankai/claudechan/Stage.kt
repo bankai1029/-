@@ -16,9 +16,24 @@ import android.view.Surface
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+/** 발이 놓일 자리(왼쪽 아래 기준 px)와 1m 당 px */
+class Spot(val x: Float, val y: Float, val ppm: Float)
+
+/** 그릴 곳 하나 */
+class Pane(show: Boolean) {
+    internal var surf: Surface? = null
+    internal var w = 0
+    internal var h = 0
+    internal var clean = false      // 이미 비워 둠
+    @Volatile var at = Spot(0f, 0f, 100f)
+    /** 끄면 투명하게 비워 둠 */
+    @Volatile var show = show
+}
+
 /**
  * 클로드짱을 그리는 스레드. 앱 화면·둥둥 창·배경화면이 각각 하나씩 가진다.
  * 보이지 않으면 완전히 멈추고, 거의 안 움직일 땐 프레임을 낮춰 배터리를 아낀다.
+ * 둥둥 모드는 평소에 작은 창(main)에만 그리다가, 크게 움직일 때만 화면 전체 무대(big)로 옮겨 간다.
  */
 class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean = true) {
     private val app = ctx.applicationContext
@@ -28,21 +43,17 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     @Volatile private var nat = 0L
     private var egl: Egl? = null
     private var glOk = false
-    private var surf: Surface? = null
-    private var w = 0
-    private var hh = 0
     private var ticking = false
     private var last = 0L
     private val waiting = ArrayList<(Long) -> Unit>()
 
-    /** 발이 놓일 자리(왼쪽 아래 기준 px)와 1m 당 px */
-    @Volatile var ox = 0f
-    @Volatile var oy = 0f
-    @Volatile var ppm = 100f
+    val main = Pane(true)
+    val big = Pane(false)
+
     @Volatile var fps = 30
     @Volatile var calmFps = 20
     @Volatile private var rushUntil = 0L
-    /** 잠깐 동안 60프레임으로 그림 (배경이 미끄러질 때) */
+    /** 잠깐 동안 60프레임으로 그림 (크게 움직이거나 배경이 미끄러질 때) */
     fun rush(ms: Long) { rushUntil = System.nanoTime() + ms * 1_000_000L }
     @Volatile var visible = false
         set(v) { field = v; h.post { kick() } }
@@ -50,10 +61,6 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
         private set(v) { if (v && !field) onFail?.invoke(); field = v }
     /** 3D 를 쓸 수 없을 때 한 번 불림 */
     var onFail: (() -> Unit)? = null
-
-    /** 동작이 시작되거나 끝날 때(0). 그리기 스레드에서 불림 */
-    var onAct: ((Int) -> Unit)? = null
-    private var act = 0
 
     /** GL 이 새로 준비될 때마다(그림을 다시 올려야 함). 그리기 스레드에서 불림 */
     var onReady: ((Long) -> Unit)? = null
@@ -72,6 +79,9 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     fun cmd(op: Int, a: Float = 0f, b: Float = 0f, c: Float = 0f) = run { Native.cmd(it, op, a, b, c) }
     fun play(act: Int, speed: Float = 1f) = cmd(Native.PLAY, act.toFloat(), speed)
     fun mood(m: Int, strength: Float, sec: Float) = cmd(Native.MOOD, m.toFloat(), strength, sec)
+    fun fly(kind: Float, now: Boolean = false) { rush(1200); cmd(Native.FLY, kind, if (now) 1f else 0f) }
+    /** 제자리로 다 돌아온 뒤에 실행 (메인 스레드) */
+    fun landed(f: () -> Unit) { val m = Handler(android.os.Looper.getMainLooper()); val end = System.nanoTime() + 2_500_000_000L; h.post(object : Runnable { override fun run() { if (glOk && visible && Native.flying(nat) && System.nanoTime() < end) h.postDelayed(this, 12) else m.post(f) } }) }
 
     fun hit(x: Float, y: Float, slack: Float = 0f): Int = synchronized(lock) { if (nat != 0L) Native.hit(nat, x, y, slack) else 0 }
     fun action(): Int = synchronized(lock) { if (nat != 0L) Native.action(nat) else 0 }
@@ -79,22 +89,23 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     fun head(): FloatArray = FloatArray(3).also { o -> synchronized(lock) { if (nat != 0L) Native.head(nat, o) } }
 
     /** 그릴 곳을 바꾼다. null 이면 완전히 떼어 낼 때까지 기다린다 */
-    fun surface(s: Surface?, width: Int, height: Int) {
+    fun surface(p: Pane, s: Surface?, width: Int, height: Int) {
         val done = CountDownLatch(1)
         h.post {
             try {
-                if (s !== surf || s == null) { egl?.detach(); surf = s }
-                w = width; hh = height
+                if (s !== p.surf) p.surf?.let { egl?.detach(it) }
+                p.surf = s; p.w = width; p.h = height; p.clean = false
                 kick()
             } finally { done.countDown() }
         }
         if (s == null) done.await(800, TimeUnit.MILLISECONDS)
     }
+    fun surface(s: Surface?, width: Int, height: Int) = surface(main, s, width, height)
 
     fun release() {
         val done = CountDownLatch(1)
         h.post {
-            visible = false; surf = null
+            visible = false; main.surf = null; big.surf = null
             if (glOk) { egl?.pbuffer(); Native.glFree(nat); glOk = false }
             egl?.close(); egl = null
             synchronized(lock) { if (nat != 0L) Native.destroy(nat); nat = 0L }
@@ -106,41 +117,46 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     /** 안 보이는 동안 그래픽 메모리를 비워 둠. 다시 보이면 알아서 새로 올림 */
     fun trim() { h.post { if (!visible && glOk) { egl?.pbuffer(); Native.glFree(nat); glOk = false; egl?.close(); egl = null } } }
 
+    private fun lead(): Pane? = if (big.show && big.surf != null) big else if (main.surf != null) main else null
     private fun kick() {
-        if (ticking || !visible || surf == null || nat == 0L || w <= 0) return
+        val p = lead(); if (ticking || !visible || nat == 0L || p == null || p.w <= 0) return
         ticking = true
         Choreographer.getInstance().postFrameCallback(cb)
     }
 
     private val cb = object : Choreographer.FrameCallback {
         override fun doFrame(ns: Long) {
-            val s = surf
-            if (!visible || s == null || nat == 0L) { ticking = false; last = 0L; return }
+            if (!visible || nat == 0L || lead() == null) { ticking = false; last = 0L; return }
             val step = 1_000_000_000L / (if (ns < rushUntil) 60 else if (glOk && Native.calm(nat)) calmFps else fps).coerceIn(2, 120)
             if (last == 0L || ns - last >= step - 3_000_000L) {
                 val dt = if (last == 0L) 1f else (ns - last) / 1e9f
                 last = ns
-                if (!drawOnce(s, dt)) { ticking = false; last = 0L; return }
+                if (!drawOnce(dt)) { ticking = false; last = 0L; return }
             }
             val wait = (last + step - System.nanoTime()) / 1_000_000L - 7
             Choreographer.getInstance().postFrameCallbackDelayed(this, wait.coerceAtLeast(0))
         }
     }
 
-    private fun drawOnce(s: Surface, dt: Float): Boolean {
+    private fun drawOnce(dt: Float): Boolean {
         try {
-            val e = egl ?: Egl(smooth).also { egl = it }
+            val e = egl ?: Egl(smooth).also { egl = it }; val p = lead() ?: return false; val s = p.surf!!
             if (!s.isValid || !e.attach(s)) return false
             if (!glOk) {
                 val ok = Native.glInit(nat, maxTex); glOk = true; if (!ok) { failed = true; return false }
                 onReady?.invoke(nat)
                 waiting.forEach { it(nat) }; waiting.clear()
             }
-            Native.frame(nat, w, hh, ox, oy, ppm, dt)
-            val a = Native.action(nat); if (a != act) { act = a; onAct?.invoke(a) }
-            if (!e.swap()) { // GPU 가 초기화된 경우: 처음부터 다시
-                glOk = false; e.close(); egl = null
+            var a = p.at; Native.frame(nat, p.w, p.h, a.x, a.y, a.ppm, dt); p.clean = false
+            if (!p.show) Native.blank(nat, p.w, p.h)
+            var ok = e.swap(s)
+            // 자리를 넘겨주는 동안엔 두 곳에 똑같이 그리고, 비워 둘 곳은 한 번만 지움
+            val q = if (p === big) main else big; val z = q.surf
+            if (ok && z != null && z.isValid && q.w > 0 && (q.show || !q.clean) && e.attach(z)) {
+                a = q.at; if (q.show) Native.redraw(nat, q.w, q.h, a.x, a.y, a.ppm) else Native.blank(nat, q.w, q.h)
+                q.clean = !q.show; ok = e.swap(z)
             }
+            if (!ok) { glOk = false; e.close(); egl = null } // GPU 가 초기화된 경우: 처음부터 다시
             return true
         } catch (t: Throwable) {
             Log.e("claudechan", "그리기 실패", t); if (egl == null) failed = true
@@ -152,8 +168,8 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
         private val d: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         private val cfg: EGLConfig
         private val ctx: EGLContext
-        private var win: EGLSurface = EGL14.EGL_NO_SURFACE
-        private var of: Surface? = null
+        private val wins = HashMap<Surface, EGLSurface>()
+        private var cur: Surface? = null
         private var pb: EGLSurface = EGL14.EGL_NO_SURFACE
 
         init {
@@ -171,33 +187,29 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
             check(ctx != EGL14.EGL_NO_CONTEXT) { "OpenGL ES 3 을 쓸 수 없음" }
         }
 
+        /** 이제부터 s 에 그림 */
         fun attach(s: Surface): Boolean {
-            if (of === s && win != EGL14.EGL_NO_SURFACE) return true
-            detach()
-            win = EGL14.eglCreateWindowSurface(d, cfg, s, intArrayOf(EGL14.EGL_NONE), 0)
-            if (win == EGL14.EGL_NO_SURFACE) return false
-            of = s
-            return EGL14.eglMakeCurrent(d, win, win, ctx)
+            val w = wins.getOrPut(s) { EGL14.eglCreateWindowSurface(d, cfg, s, intArrayOf(EGL14.EGL_NONE), 0) }
+            if (w == EGL14.EGL_NO_SURFACE) { wins.remove(s); return false }
+            if (cur === s) return true
+            if (!EGL14.eglMakeCurrent(d, w, w, ctx)) return false
+            cur = s; return true
         }
 
         fun pbuffer() {
             if (pb == EGL14.EGL_NO_SURFACE) pb = EGL14.eglCreatePbufferSurface(d, cfg, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
-            EGL14.eglMakeCurrent(d, pb, pb, ctx)
+            EGL14.eglMakeCurrent(d, pb, pb, ctx); cur = null
         }
 
-        fun detach() {
-            if (win == EGL14.EGL_NO_SURFACE) return
-            pbuffer()
-            EGL14.eglDestroySurface(d, win); win = EGL14.EGL_NO_SURFACE; of = null
-        }
+        fun detach(s: Surface) { val w = wins.remove(s) ?: return; if (cur === s) pbuffer(); EGL14.eglDestroySurface(d, w) }
 
-        fun swap(): Boolean = EGL14.eglSwapBuffers(d, win) || EGL14.eglGetError() != EGL14.EGL_CONTEXT_LOST
+        fun swap(s: Surface): Boolean = EGL14.eglSwapBuffers(d, wins[s]) || EGL14.eglGetError() != EGL14.EGL_CONTEXT_LOST
 
         fun close() {
             EGL14.eglMakeCurrent(d, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            if (win != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(d, win)
+            wins.values.forEach { EGL14.eglDestroySurface(d, it) }; wins.clear(); cur = null
             if (pb != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(d, pb)
-            win = EGL14.EGL_NO_SURFACE; pb = EGL14.EGL_NO_SURFACE; of = null
+            pb = EGL14.EGL_NO_SURFACE
             EGL14.eglDestroyContext(d, ctx); EGL14.eglReleaseThread()
         }
     }

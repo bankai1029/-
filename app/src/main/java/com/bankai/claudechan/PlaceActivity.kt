@@ -28,7 +28,7 @@ class PlaceActivity : Activity(), Body {
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b); p = Prefs(this); Wall.rememberTone(this); x = p.wx; y = p.wy; s = p.ws; full()
-        view = CharaView(this, 2048); view.arrange = { st, w, h -> put(w, h) }; stage.onReady = { n -> Native.sprite(n, 0, picture()) }; brain = Brain(this, Brain.Place.WALL)
+        view = CharaView(this, 2048); view.arrange = { w, h -> put(w, h); null }; stage.onReady = { n -> Native.sprite(n, 0, picture()) }; brain = Brain(this, Brain.Place.WALL)
         val root = FrameLayout(this); root.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
         var lx = 0f; var ly = 0f; var multi = false
         val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() { override fun onScale(d: ScaleGestureDetector): Boolean { s = (s * d.scaleFactor).coerceIn(.22f, 1.25f); put(view.width, view.height); return true } })
@@ -51,11 +51,11 @@ class PlaceActivity : Activity(), Body {
         if (b == null && p.photo == 0) root.postDelayed({ if (!isFinishing) ask() }, 500)
     }
 
-    private fun ask() = Sheet(this, "뒤에 깔 사진을 골라 주세요", "안드로이드가 지금 쓰는 배경화면 사진을 앱이 직접 읽지 못하게 막고 있어요. 쓰던 배경 사진을 한 번만 골라 주시면 그 위에 클로드짱이 서 있게 됩니다. 사진은 폰 밖으로 나가지 않아요.")
+    private fun ask() = Sheet(this, "뒤에 깔 사진을 골라 주세요", "안드로이드가 지금 쓰는 배경화면 사진을 앱이 직접 읽지 못하게 막고 있어요. 쓰던 배경 사진을 한 번만 골라 주시면 그 위에 클로드짱이 서 있게 돼요. 사진은 폰 밖으로 나가지 않아요.")
         .button("사진 고르기", true) { pickPhoto() }.button("사진 없이 할게요", false) {}.show()
 
     @Synchronized private fun picture(): Bitmap = pic ?: Wall.picture(this).let { b -> (if (b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, false)).also { pic = it } }
-    private fun put(w: Int, h: Int) { if (w <= 0) return; stage.ppm = h * s / 1.80f; stage.ox = w * x; stage.oy = h * y; val b = picture(); Wall.cover(stage, b.width, b.height, w, h, .5f) }
+    private fun put(w: Int, h: Int) { if (w <= 0) return; view.put(Spot(w * x, h * y, h * s / 1.80f)); val b = picture(); Wall.cover(stage, b.width, b.height, w, h, .5f) }
 
     private fun pickPhoto() {
         val i = if (Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES) else Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)

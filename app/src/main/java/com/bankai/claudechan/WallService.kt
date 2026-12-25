@@ -56,7 +56,7 @@ object Wall {
 
     fun clearPhoto(c: Context) { file(c).delete(); Prefs(c).photo = 0 }
 
-    fun arrange(s: Stage, p: Prefs, w: Int, h: Int) { s.ppm = h * p.ws / 1.80f; s.ox = w * p.wx; s.oy = h * p.wy }
+    fun arrange(s: Stage, p: Prefs, w: Int, h: Int) { s.main.at = Spot(w * p.wx, h * p.wy, h * p.ws / 1.80f) }
 
     /** 화면을 꽉 채우고 남는 만큼 홈 화면 넘김에 따라 움직임 */
     fun cover(stage: Stage, bw: Int, bh: Int, w: Int, h: Int, off: Float) {
@@ -108,7 +108,7 @@ class WallService : WallpaperService() {
         override fun onTouchEvent(e: MotionEvent) { if (!out) touch.onTouch(e) }
         override fun onOffsetsChanged(x: Float, y: Float, xs: Float, ys: Float, xp: Int, yp: Int) { val n = if (xs <= 0f || xs >= 1f) .5f else x; if (n != off) { off = n; stage.rush(300); cover() } }
         override fun onSharedPreferenceChanged(s: SharedPreferences?, k: String?) {
-            when (k) { "wx", "wy", "ws" -> if (w > 0) Wall.arrange(stage, p, w, hh); "photo", "tone" -> { pic = null; val b = picture(); stage.run { Native.sprite(it, 0, b) }; cover(); if (android.os.Build.VERSION.SDK_INT >= 27) notifyColorsChanged() }; "shoes" -> brain.applyLook(); "motion" -> if (!out) brain.applyMotion() }
+            when (k) { "wx", "wy", "ws" -> if (w > 0) Wall.arrange(stage, p, w, hh); "photo", "tone" -> { pic = null; val b = picture(); stage.run { Native.sprite(it, 0, b) }; cover(); if (android.os.Build.VERSION.SDK_INT >= 27) notifyColorsChanged() }; "shoes" -> brain.applyLook(); "pose" -> Poses.apply(this@WallService, stage, p); "motion" -> if (!out) brain.applyMotion() }
         }
         override fun onComputeColors(): WallpaperColors? = if (android.os.Build.VERSION.SDK_INT >= 27) try { WallpaperColors.fromBitmap(picture()) } catch (e: Exception) { null } else null
         override fun onDestroy() { rooms.remove(this); p.sp.unregisterOnSharedPreferenceChangeListener(this); brain.stop(); stage.release(); super.onDestroy() }

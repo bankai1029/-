@@ -132,7 +132,7 @@ for q in meshes:
 open(os.path.join(OUT, "model.bin"), "wb").write(o)
 h = "// tools/convert_model.py 가 만드는 파일. 직접 고치지 마세요.\n#pragma once\nenum Bone {\n"
 h += "".join("  B_%s = %d,\n" % (s, k) for k, s in enumerate(names)) + "  BONE_COUNT = %d\n};\n" % len(names)
-h += "// 표정 순서: " + ", ".join(morphs) + "\nenum Morph { MF_SMILE, MF_ANNOYED, MF_FLAT, MF_SURPRISE, MF_SHY, MF_BLINK, MF_WINK_L, MF_WINK_R, MF_A, MF_I, MF_U, MF_E, MF_O, MORPH_COUNT };\n"
+h += "// 표정 순서: " + ", ".join(morphs) + "\nenum Morph { MF_SMILE, MF_ANNOYED, MF_FLAT, MF_SURPRISE, MF_SHY, MF_BLINK, MF_WINK_L, MF_WINK_R, MF_A, MF_I, MF_U, MF_E, MF_O, MF_CHU, MORPH_COUNT };\n"
 open(HDR, "w").write(h)
 print("bones", len(bones), "tex", [(a, len(b)) for a, b in texs], "morphs", morphs)
 for q in meshes: print("%-16s v%6d t%6d tex%3d fl%3d col %s uv %s..%s" % (q["name"], len(q["P"]), len(q["I"]) // 3, q["tex"], q["fl"], q["col"].round(2), q["uv"].min(0).round(2), q["uv"].max(0).round(2)))

@@ -10,26 +10,43 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.ViewConfiguration
 import kotlin.math.hypot
+import kotlin.math.max
 
-/** 투명 배경 위에 클로드짱을 보여주는 뷰 */
+/** 투명 배경 위에 클로드짱을 보여주는 뷰. cap 은 그림의 긴 쪽 최대 픽셀(0 이면 그대로) */
 @SuppressLint("ViewConstructor")
-class CharaView(ctx: Context, maxTex: Int, smooth: Boolean = true) : TextureView(ctx), TextureView.SurfaceTextureListener {
-    val stage = Stage(ctx, maxTex, smooth)
-    /** 뷰 크기가 정해지면 발 위치와 크기를 정함 */
-    var arrange: (Stage, Int, Int) -> Unit = { s, w, h -> s.ppm = h * .93f / 1.80f; s.ox = w / 2f; s.oy = h * .035f }
+class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap: Int = 0) : TextureView(ctx), TextureView.SurfaceTextureListener {
+    constructor(ctx: Context, maxTex: Int) : this(ctx, Stage(ctx, maxTex))
+    private constructor(ctx: Context, s: Stage) : this(ctx, s, s.main)
+
+    /** 뷰 크기가 정해지면 발 위치와 크기를 정함. 뷰 기준 px 로 돌려준다 */
+    var arrange: (Int, Int) -> Spot? = { w, h -> val k = h * .93f / 1.80f; Spot(w / 2f, h * .035f, k) }
     private var s: Surface? = null
+    /** 뷰 크기 대비 실제로 그리는 크기 */
+    private var k = 1f
+    private var frames = 0
+    private val waits = ArrayList<Pair<Int, () -> Unit>>()
 
     init { isOpaque = false; surfaceTextureListener = this }
 
-    fun rearrange() { if (width > 0) arrange(stage, width, height) }
+    fun put(p: Spot) { pane.at = if (k == 1f) p else Spot(p.x * k, p.y * k, p.ppm * k) }
+    fun rearrange() { if (width > 0) arrange(width, height)?.let { put(it) } }
 
-    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) { arrange(stage, w, h); s = Surface(st); stage.surface(s, w, h) }
-    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) { arrange(stage, w, h); stage.surface(s, w, h) }
-    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { stage.surface(null, 0, 0); s?.release(); s = null; return true }
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+    private fun fit(st: SurfaceTexture, w: Int, h: Int) {
+        k = if (cap > 0 && max(w, h) > cap) cap / max(w, h).toFloat() else 1f; val a = (w * k).toInt(); val b = (h * k).toInt()
+        if (k != 1f) st.setDefaultBufferSize(a, b)
+        arrange(w, h)?.let { put(it) }; val f = s ?: Surface(st).also { s = it }; stage.surface(pane, f, a, b)
+    }
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = fit(st, w, h)
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fit(st, w, h)
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { stage.surface(pane, null, 0, 0); s?.release(); s = null; return true }
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) { frames++; if (waits.isNotEmpty()) { val now = waits.filter { it.first <= frames }; waits.removeAll(now.toSet()); now.forEach { postOnAnimation(it.second) } } }
+
+    /** 새 그림이 n 번 화면에 나간 뒤에 실행 */
+    fun after(n: Int, f: () -> Unit) { waits.add(frames + n to f) }
+    fun forget() = waits.clear()
 }
 
-/** 손짓을 "톡", "쓰다듬기", "들어서 옮기기"로 나눔 */
+/** 손짓을 "톡", "쓰다듬기", "들어서 옮기기", "두 손가락으로 크기 바꾸기"로 나눔 */
 class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, private val canDrag: Boolean) {
     interface Callback {
         fun onTap(part: Int)
@@ -37,30 +54,44 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
         fun onGrab() {}
         fun onDrag(dx: Float, dy: Float, vx: Float, vy: Float) {}
         fun onDrop() {}
+        /** 두 손가락. 가운데의 화면 위치. 돌려주는 값이 false 면 무시 */
+        fun onPinchStart(x: Float, y: Float): Boolean = false
+        fun onPinch(scale: Float, x: Float, y: Float) {}
+        fun onPinchEnd() {}
     }
 
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private val slack = 12 * ctx.resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
     private var part = 0
-    private var x0 = 0f; private var y0 = 0f; private var rx = 0f; private var ry = 0f; private var t0 = 0L; private var lt = 0L
-    private var mode = 0 // 0 대기 1 쓰다듬기 2 옮기기
+    private var rx = 0f; private var ry = 0f; private var t0 = 0L; private var lt = 0L
+    private var mode = 0 // 0 대기 1 쓰다듬기 2 옮기기 3 두 손가락 4 손을 다 뗄 때까지 무시
+    private var span = 1f
     private var down = false
     private val longPress = Runnable { if (down && mode == 0 && canDrag) grab() }
     private val lookAway = Runnable { stage.cmd(Native.LOOK, 0f, 0f, 0f) }
     private val still = Runnable { if (mode == 2) stage.cmd(Native.SHOVE, 0f, 0f) }
 
     private fun grab() { mode = 2; stage.cmd(Native.GRAB, 1f); cb.onGrab() }
+    private fun apart(e: MotionEvent) = hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0)).coerceAtLeast(slop.toFloat())
+    private fun midX(e: MotionEvent) = (e.getX(0) + e.getX(1)) / 2 + e.rawX - e.x
+    private fun midY(e: MotionEvent) = (e.getY(0) + e.getY(1)) / 2 + e.rawY - e.y
 
     fun onTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                down = true; mode = 0; x0 = e.x; y0 = e.y; rx = e.rawX; ry = e.rawY; t0 = e.eventTime; lt = t0
+                down = true; mode = 0; rx = e.rawX; ry = e.rawY; t0 = e.eventTime; lt = t0
                 part = stage.hit(e.x, e.y, slack); main.removeCallbacks(lookAway)
                 stage.cmd(Native.LOOK, e.x, e.y, 1f); main.postDelayed(longPress, 420)
             }
+            MotionEvent.ACTION_POINTER_DOWN -> if (down && canDrag && e.pointerCount == 2 && mode != 4) {
+                main.removeCallbacks(longPress); main.removeCallbacks(still)
+                when (mode) { 1 -> { stage.cmd(Native.PAT, 0f); cb.onPat(false, 0) }; 2 -> { stage.cmd(Native.SHOVE, 0f, 0f); stage.cmd(Native.GRAB, 0f) } }
+                span = apart(e); mode = if (cb.onPinchStart(midX(e), midY(e))) 3 else 4; stage.cmd(Native.LOOK, 0f, 0f, 0f)
+            }
             MotionEvent.ACTION_MOVE -> {
-                if (!down) return true
+                if (!down || mode == 4) return true
+                if (mode == 3) { if (e.pointerCount > 1) cb.onPinch(apart(e) / span, midX(e), midY(e)); return true }
                 val far = hypot(e.rawX - rx, e.rawY - ry)
                 if (mode == 0 && far > slop) {
                     main.removeCallbacks(longPress)
@@ -77,6 +108,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
                     else -> stage.cmd(Native.LOOK, e.x, e.y, 1f)
                 }
             }
+            MotionEvent.ACTION_POINTER_UP -> if (mode == 3) { mode = 4; cb.onPinchEnd() }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!down) return true
                 down = false; main.removeCallbacks(longPress)
@@ -84,6 +116,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
                     0 -> if (e.actionMasked == MotionEvent.ACTION_UP && hypot(e.rawX - rx, e.rawY - ry) <= slop) cb.onTap(part)
                     1 -> { stage.cmd(Native.PAT, 0f); cb.onPat(false, e.eventTime - t0) }
                     2 -> { val dx = e.rawX - rx; val dy = e.rawY - ry; if (dx != 0f || dy != 0f) cb.onDrag(dx, dy, 0f, 0f); main.removeCallbacks(still); stage.cmd(Native.SHOVE, 0f, 0f); stage.cmd(Native.GRAB, 0f); cb.onDrop() }
+                    3 -> cb.onPinchEnd()
                 }
                 mode = 0; main.removeCallbacks(lookAway); main.postDelayed(lookAway, 1600)
             }

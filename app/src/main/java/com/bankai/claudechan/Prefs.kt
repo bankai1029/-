@@ -14,10 +14,10 @@ class Prefs(c: Context) {
     var model: String get() = s("model", "").trim(); set(v) = put { putString("model", v.trim()) }
     var nick: String get() = s("nick", "").trim(); set(v) = put { putString("nick", v.trim().take(12)) }
 
-    /** 둥둥 모드 키(dp)와 발 위치(화면 비율) */
-    var size: Int get() = sp.getInt("size", 250); set(v) = put { putInt("size", v) }
-    var fx: Float get() = sp.getFloat("fx", .84f); set(v) = put { putFloat("fx", v) }
-    var fy: Float get() = sp.getFloat("fy", .86f); set(v) = put { putFloat("fy", v) }
+    /** 둥둥 모드에서 서는 자리. 세로 화면과 가로 화면을 따로 기억한다. x, y: 발 위치(화면 비율), size: 키(dp) */
+    class Place(val x: Float, val y: Float, val size: Int)
+    fun place(land: Boolean) = if (land) Place(sp.getFloat("lx", .93f), sp.getFloat("ly", 1f), sp.getInt("lsize", 200)) else Place(sp.getFloat("fx", .84f), sp.getFloat("fy", .86f), sp.getInt("size", 250))
+    fun place(land: Boolean, v: Place) = put { putFloat(if (land) "lx" else "fx", v.x); putFloat(if (land) "ly" else "fy", v.y); putInt(if (land) "lsize" else "size", v.size) }
     var floating: Boolean get() = sp.getBoolean("floating", false); set(v) = put { putBoolean("floating", v) }
 
     /** 먼저 말 걸기 0 안 함, 1 가끔, 2 자주 */
@@ -27,7 +27,20 @@ class Prefs(c: Context) {
     var shoes: Boolean get() = sp.getBoolean("shoes", true); set(v) = put { putBoolean("shoes", v) }
     var vibrate: Boolean get() = sp.getBoolean("vibrate", true); set(v) = put { putBoolean("vibrate", v) }
     var boot: Boolean get() = sp.getBoolean("boot", false); set(v) = put { putBoolean("boot", v) }
-    var hideLand: Boolean get() = sp.getBoolean("hideLand", true); set(v) = put { putBoolean("hideLand", v) }
+    var hideLand: Boolean get() = sp.getBoolean("hideLand", false); set(v) = put { putBoolean("hideLand", v) }
+    /** Claude 를 열 때 뽀뽀 */
+    var kiss: Boolean get() = sp.getBoolean("kiss", true); set(v) = put { putBoolean("kiss", v) }
+
+    /** 붙잡아 둔 포즈. 0 알아서, 1~ 준비된 포즈, 100~ 직접 만든 포즈. poseBox 는 그 포즈가 차지하는 폭과 높이 */
+    var pose: Int get() = sp.getInt("pose", 0); set(v) = put { putInt("pose", v) }
+    var poseBox: String get() = s("poseBox", ""); set(v) = put { putString("poseBox", v) }
+
+    /** 화면에 야한 장면이 나오면: 0 그냥 둠, 1 얼굴만 붉힘, 2 가로막음 */
+    var guard: Int get() = sp.getInt("guard", 0); set(v) = put { putInt("guard", v) }
+    /** 눈치: 0 둔하게, 1 보통, 2 예민하게 */
+    var sense: Int get() = sp.getInt("sense", 1); set(v) = put { putInt("sense", v) }
+    /** 켠 앱을 알아보고 한마디 */
+    var apptalk: Boolean get() = sp.getBoolean("apptalk", false); set(v) = put { putBoolean("apptalk", v) }
 
     /** 날씨 0 끔, 1 현재 위치, 2 직접 정한 도시 */
     var weather: Int get() = sp.getInt("weather", 0); set(v) = put { putInt("weather", v) }

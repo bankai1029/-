@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """가상 폰(에뮬레이터)에서 앱을 실제로 눌러 보고 화면을 찍는 검사.
-사용법: python3 tools/emu_test.py <apk> <결과 폴더>
-앱이 한 번이라도 죽으면 실패로 끝난다."""
-import io, json, os, re, subprocess, sys, threading, time, urllib.request
+사용법: python3 tools/emu_test.py <apk> <결과 폴더> [이전 버전 apk]
+앱이 한 번이라도 죽거나 확인할 것이 하나라도 틀리면 실패로 끝난다."""
+import glob, io, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
+import numpy as np
 from PIL import Image, ImageDraw
 
-APK, OUT = sys.argv[1], sys.argv[2]
-P = "com.bankai.claudechan"; W, H = 720, 1560   # 갤럭시와 같은 비율(384dp 폭)
-os.makedirs(OUT, exist_ok=True); n = 0
+APK, OUT = sys.argv[1], sys.argv[2]; OLD = sys.argv[3] if len(sys.argv) > 3 and os.path.exists(sys.argv[3]) else None
+HERE = os.path.dirname(os.path.abspath(__file__))
+P = "com.bankai.claudechan"; W, H = 720, 1560; D = 300 / 160   # 갤럭시와 같은 비율(384dp 폭)
+os.makedirs(OUT, exist_ok=True); n = 0; m = 250 * D / 1.8
 
 
 def adb(*a, t=90, raw=False):
@@ -19,22 +21,27 @@ def shot(name, wait=0.0):
     time.sleep(wait); n += 1; b = subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=subprocess.PIPE, timeout=60).stdout
     open(f"{OUT}/{n:02d}_{name}.png", "wb").write(b); print("찍음", n, name, len(b), flush=True); return Image.open(io.BytesIO(b)).convert("RGB")
 bad = []
-def seen(im, name, box):
-    """머리카락 색이 보이는지로 캐릭터가 그려졌는지 확인"""
-    c = im.crop([int(v) for v in box]); px = c.getdata(); k = sum(1 for r, g, b in px if 165 < r < 235 and 85 < g < 150 and 60 < b < 120 and r - b > 70) / max(1, len(px)); print("보임" if k > .03 else "안 보임!", name, f"{k:.3f}", flush=True)
-    if k <= .03: bad.append(name)
-def window(title):
-    """떠 있는 창의 자리 [x0, y0, x1, y1]"""
-    x = sh("dumpsys window windows")
-    for m in re.finditer(r"Window #\d+ Window\{\S+ \S+ ([^}]*)\}:(.*?)(?=\n  Window #|\Z)", x, re.S):
-        if m[1] == title and "mViewVisibility=0x0" in m[2]:
-            q = re.search(r"(?:mFrame|\bframe)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", m[2])
-            if q: return [int(v) for v in q.groups()]
-def menu(i):
-    """메뉴의 i번째 단추를 누름"""
-    b = window("클로드짱 메뉴")
-    if not b: print("메뉴 없음", flush=True); return False
-    c = 42 * 300 / 160; cols = max(1, round((b[2] - b[0] - 15) / c)); tap(b[0] + 7.5 + (i % cols + .5) * c, b[1] + 7.5 + (i // cols + .5) * c); time.sleep(1); return True
+def check(ok, what): print("좋음" if ok else "틀림!", what, flush=True); ok or bad.append(what)
+def hair(im, box):
+    """머리카락 색이 차지하는 비율"""
+    a = np.asarray(im.crop([int(v) for v in box])).astype(int); r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    return float(((r > 165) & (r < 235) & (g > 85) & (g < 150) & (b > 60) & (b < 120) & (r - b > 70)).mean())
+def seen(im, name, box, least=.03):
+    k = hair(im, box); print("보임" if k > least else "안 보임!", name, f"{k:.3f}", flush=True); k > least or bad.append(name)
+def windows():
+    x = sh("dumpsys window windows"); o = {}
+    for q in re.finditer(r"Window #\d+ Window\{\S+ \S+ ([^}]*)\}:(.*?)(?=\n  Window #|\Z)", x, re.S):
+        if "mViewVisibility=0x0" in q[2]:
+            f = re.search(r"(?:mFrame|\bframe)=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", q[2])
+            if f: o[q[1]] = [int(v) for v in f.groups()]
+    return o
+def window(title): return windows().get(title)
+apps = 0; guard = False
+def menu(name):
+    """메뉴에서 이름으로 단추를 누름"""
+    items = ["말 걸기", "화면 묻기", "Claude"] + ["앱"] * apps + ["포즈"] + (["눈"] if guard else []) + ["신발", "설정", "들어가기"]; b = window("클로드짱 메뉴")
+    if not b: print("메뉴 없음", flush=True); bad.append("메뉴 " + name); return False
+    cw, ch = 58 * D, 54 * D; cols = max(1, round((b[2] - b[0] - 10 * D) / cw)); i = items.index(name); tap(b[0] + 5 * D + (i % cols + .5) * cw, b[1] + 6 * D + (i // cols + .5) * ch); time.sleep(1); return True
 def tap(x, y): sh(f"input tap {int(x)} {int(y)}")
 def nodes():
     for _ in range(4):
@@ -42,8 +49,8 @@ def nodes():
         if "<hierarchy" in x: break
         time.sleep(1.5)
     r = []
-    for m in re.finditer(r"<node [^>]*>", x):
-        g = lambda k: (re.search(k + r'="([^"]*)"', m[0]) or ["", ""])[1]
+    for q in re.finditer(r"<node [^>]*>", x):
+        g = lambda k: (re.search(k + r'="([^"]*)"', q[0]) or ["", ""])[1]
         b = [int(v) for v in re.findall(r"-?\d+", g("bounds"))]
         if len(b) == 4: r.append((g("text"), g("content-desc"), g("resource-id"), b))
     return r
@@ -54,12 +61,19 @@ def press(*names, wait=1.0, must=True):
             if nm == t or nm == d or (nm.startswith("~") and (nm[1:].lower() in t.lower() or nm[1:].lower() in d.lower())):
                 tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(wait); return True
     print("못 찾음", names, [x[0] or x[1] for x in ns if x[0] or x[1]][:40], flush=True)
-    if must: shot("못찾음_" + re.sub(r"\W", "", names[0]))
+    if must: shot("못찾음_" + re.sub(r"\W", "", names[0])); bad.append("못 찾음 " + names[0])
     return False
+def find(name, tries=5):
+    """설정 화면을 내려 가며 찾아서 누름"""
+    for _ in range(tries):
+        if press(name, must=False): return True
+        sh("input swipe 360 1200 360 700 300"); time.sleep(.8)
+    return press(name)
 def body():
     """떠 있는 클로드짱의 발 위치"""
     b = window("클로드짱") or [0, 0, W, H]; return (b[0] + b[2]) / 2, b[3] - .07 * m
-def head(): x, y = body(); return (x - .2 * m, y - 1.8 * m, x + .2 * m, y - 1.35 * m)
+def head(k=None): k = k or m; x, y = body(); return (x - .2 * k, y - 1.8 * k, x + .2 * k, y - 1.35 * k)
+def poke(): x, y = body(); tap(x, y - 1.25 * m); time.sleep(2)
 def prefs(**kv):
     """앱을 끄고 설정 파일을 직접 고침"""
     f = f"/data/data/{P}/shared_prefs/claudechan.xml"; sh(f"am force-stop {P}"); x = sh(f"cat {f}")
@@ -69,8 +83,50 @@ def prefs(**kv):
         t = f'<string name="{k}">{v}</string>' if isinstance(v, str) else f'<{"boolean" if isinstance(v, bool) else "int" if isinstance(v, int) else "float"} name="{k}" value="{str(v).lower()}" />'
         x = x.replace("</map>", t + "</map>")
     open("/tmp/p.xml", "w").write(x); own = sh(f"stat -c %u:%g {f}").strip(); adb("push", "/tmp/p.xml", f); sh(f"chown {own} {f}; restorecon {f}"); return True
+def put(src, name):
+    d = f"/data/data/{P}/files"; own = sh(f"stat -c %u:%g {d}").strip(); adb("push", src, f"{d}/{name}"); sh(f"chown {own} {d}/{name}; restorecon {d}/{name}")
+def boot(): sh("input keyevent 3"); time.sleep(2); print(sh(f"am broadcast -f 32 -a android.intent.action.BOOT_COMPLETED -p {P}")[-120:])
 def during(cmd, name, after):
     th = threading.Thread(target=lambda: sh(cmd)); th.start(); shot(name, after); th.join()
+
+
+# ───────── 움직이는 화면 찍기 ─────────
+def film(name, sec, act, cols=9, rows=2, crop=None):
+    """act 를 하는 동안 화면을 녹화해서 장면들을 (시각, 그림) 으로 돌려주고, 한눈에 보는 그림도 남김"""
+    if not shutil.which("ffmpeg"): act(); time.sleep(sec); return []
+    q = subprocess.Popen(["adb", "shell", f"screenrecord --time-limit {sec} --bit-rate 10000000 /sdcard/f.mp4"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.2); act(); q.wait(timeout=sec + 60); time.sleep(.5)
+    d = f"/tmp/film_{name}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); adb("pull", "/sdcard/f.mp4", d + "/f.mp4", t=120)
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", d + "/f.mp4", "-vsync", "0", "-vf", f"scale=720:-2,showinfo", "-q:v", "3", d + "/%04d.jpg"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode("utf-8", "replace")
+    t = [float(x) for x in re.findall(r"pts_time:\s*([\d.]+)", r)]; fs = sorted(glob.glob(d + "/*.jpg")); print("녹화", name, len(fs), "장면", flush=True)
+    if not fs: return []
+    k = [int(i * (len(fs) - 1) / max(1, cols * rows - 1)) for i in range(min(len(fs), cols * rows))]; ims = [Image.open(fs[i]).convert("RGB") for i in k]; ims = [i.crop(crop) if crop else i for i in ims]; w = 230; h = int(ims[0].height * w / ims[0].width)
+    if ims[0].width > ims[0].height: w = 420; cols, rows = 5, max(1, -(-len(ims) // 5)); h = int(ims[0].height * w / ims[0].width)
+    s = Image.new("RGB", (w * cols, h * rows)); [s.paste(im.resize((w, h)), (i % cols * w, i // cols * h)) for i, im in enumerate(ims)]; s.save(f"{OUT}/film_{name}.jpg", quality=86)
+    return list(zip(t, fs))
+def jumps(name):
+    """다리를 톡톡 눌러 몸을 크게 움직이게 하면서, 다리가 한순간 옆으로 튀었다가 돌아오는 장면이 있는지 셈"""
+    x, y = body()
+    def act():
+        for i in range(8): tap(x + (i % 2 * 2 - 1) * .05 * m, y - (.42 if i % 3 else 1.02) * m); time.sleep(2.3)
+    f = film(name, 24, act, crop=(int(max(0, x - .75 * m)), int(y - 2.1 * m), int(min(W, x + .75 * m)), int(y + .15 * m))); c = []
+    for t, p in f:
+        a = np.asarray(Image.open(p).convert("RGB")).astype(int)[int(y - .85 * m):int(y - .18 * m), int(max(0, x - .6 * m)):int(min(W, x + .6 * m))]; r, g, b = a[..., 0], a[..., 1], a[..., 2]; k = (r > 45) & (r < 125) & (r - b > 18) & (g - b > 4) & (r - g > 8) & (g < 90); c.append(np.nonzero(k)[1].mean() if k.sum() > 300 else np.nan)
+    c = np.array(c); d = np.diff(c); hit = [i for i in range(1, len(c) - 1) if abs(d[i - 1]) > 24 and any(abs(c[min(len(c) - 1, i + j)] - c[i - 1]) < 14 for j in (1, 2, 3))]
+    print(f"옆으로 튐({name}): 장면 {len(c)}개, 가장 큰 순간 이동 {np.nanmax(np.abs(d)) if len(d) else 0:.0f}px, 튀었다 돌아온 횟수 {len(hit)}", flush=True); return len(hit), len(c)
+def pinch(x0, y0, x1, y1, x2, y2, steps=16):
+    """두 손가락: 하나는 (x0,y0) 에 두고 다른 하나를 (x1,y1) 에서 (x2,y2) 로. 진짜 터치 장치에 직접 써넣음"""
+    g = sh("getevent -pl"); dev = None
+    for q in re.split(r"add device \d+: ", g):
+        if "ABS_MT_POSITION_X" in q and "ABS_MT_SLOT" in q and (dev is None or "multi_touch_1\"" in q): dev = q.split()[0]; mx = [int(v) for v in re.findall(r"ABS_MT_POSITION_[XY]\s*:.*?max (\d+)", q)]
+    if not dev: print("터치 장치를 못 찾음", g[:600], flush=True); return False
+    pw, ph = [int(v) for v in re.search(r"Physical size: (\d+)x(\d+)", sh("wm size")).groups()]; k = min(pw / W, ph / H); ox, oy = (pw - W * k) / 2, (ph - H * k) / 2
+    X = lambda v: int((v * k + ox) / pw * mx[0]); Y = lambda v: int((v * k + oy) / ph * mx[1]); L = []; ev = lambda *a: L.append(f"sendevent {dev} " + " ".join(map(str, a)))
+    def at(slot, x, y, new=None):
+        ev(3, 47, slot); new is not None and ev(3, 57, new); ev(3, 53, X(x)); ev(3, 54, Y(y)); ev(3, 58, 60)
+    at(0, x0, y0, 101); ev(1, 330, 1); ev(0, 0, 0); L.append("sleep 0.12"); at(1, x1, y1, 102); ev(0, 0, 0); L.append("sleep 0.35")
+    for i in range(1, steps + 1): at(1, x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); ev(0, 0, 0); L.append("sleep 0.03")
+    L.append("sleep 0.5"); ev(3, 47, 1); ev(3, 57, -1); ev(0, 0, 0); L.append("sleep 0.05"); ev(3, 47, 0); ev(3, 57, -1); ev(1, 330, 0); ev(0, 0, 0)
+    open("/tmp/pinch.sh", "w").write("\n".join(L) + "\n"); adb("push", "/tmp/pinch.sh", "/data/local/tmp/pinch.sh"); r = sh("sh /data/local/tmp/pinch.sh"); r.strip() and print("sendevent:", r[:300]); return True
 
 
 subprocess.run(["adb", "wait-for-device"], timeout=400)
@@ -80,7 +136,14 @@ for _ in range(200):
 api = int(sh("getprop ro.build.version.sdk").strip()); print("API", api, flush=True)
 sh(f"wm size {W}x{H}"); sh("wm density 300"); sh("settings put system screen_off_timeout 1800000"); sh("svc power stayon true"); sh("settings put global development_settings_enabled 1")
 adb("root"); time.sleep(3); subprocess.run(["adb", "wait-for-device"], timeout=60); time.sleep(20)
-sh("input keyevent 82"); sh("wm dismiss-keyguard"); print(adb("install", "-r", APK, t=240), flush=True)
+sh("input keyevent 82"); sh("wm dismiss-keyguard")
+
+# 이전 버전부터: 옆으로 튀는 문제가 정말 이 검사에 걸리는지 보고, 그 위에 새 버전을 덮어 설치
+if OLD:
+    print("이전 버전", adb("install", "-r", OLD, t=240)[-60:], flush=True); sh(f"appops set {P} SYSTEM_ALERT_WINDOW allow"); api >= 33 and sh(f"pm grant {P} android.permission.POST_NOTIFICATIONS"); sh(f"am start -n {P}/.MainActivity"); time.sleep(9)
+    if prefs(boot=True, floating=True, motion=2): boot(); time.sleep(9); print("이전 버전 창", window("클로드짱"), flush=True); jumps("old_jump")
+    sh(f"am force-stop {P}"); prefs(floating=False, boot=False, motion=1)
+print(adb("install", "-r", APK, t=240), flush=True)
 sh(f"appops set {P} SYSTEM_ALERT_WINDOW allow"); sh("logcat -c")
 if api >= 33: sh(f"pm grant {P} android.permission.POST_NOTIFICATIONS")
 
@@ -91,75 +154,123 @@ d.ellipse((470, 220, 610, 360), fill=(255, 246, 220)); d.polygon([(0, H), (0, 10
 im.save("/tmp/bg.png"); sh("mkdir -p /sdcard/Pictures"); adb("push", "/tmp/bg.png", "/sdcard/Pictures/bg.png"); sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/bg.png")
 
 # 앱 화면
-print(sh(f"am start -W -n {P}/.MainActivity"), flush=True); i = shot("home_first", 9); seen(i, "앱 화면", (W * .16, H * .14, W * .56, H * .40)); shot("home_idle", 12)
+print(sh(f"am start -W -n {P}/.MainActivity"), flush=True); i = shot("home_first", 6); seen(i, "앱 화면", (W * .16, H * .14, W * .56, H * .40))
+for _ in range(10):
+    if any("뭐라고 부를까요" in x[0] for x in nodes()): break
+    time.sleep(1.5)
+shot("ask_nick"); press("예: 반카이", must=False); sh("input text Bankai"); time.sleep(1); press("이렇게 불러 줘"); shot("got_nick", 2.5); time.sleep(4)
 tap(W * .36, H * .25); shot("tap_head", 3.0)
 during(f"input swipe {int(W*.30)} {int(H*.20)} {int(W*.44)} {int(H*.20)} 3500", "pat", 2.2); shot("pat_after", 2.5)
 press("신발 벗기"); shot("shoes_off", 3); press("신발 신기", must=False)
 press("대화하려면 Gemini 키 넣기", "~Gemini"); shot("key_sheet", 1.5)
-press("여기에 키 붙여넣기"); sh("input text test-key-not-real"); time.sleep(1); shot("key_typing", .5); press("확인하고 저장"); shot("key_bad", 6)
+press("여기에 키 붙여넣기"); sh("input text test-key-not-real"); time.sleep(1); press("확인하고 저장"); shot("key_bad", 6)
 sh("input keyevent 4"); time.sleep(1); sh("input keyevent 4"); time.sleep(1)
-sh(f"am start -n {P}/.MainActivity"); time.sleep(2)
+sh(f"am start -n {P}/.MainActivity"); time.sleep(3)
+film("home_kiss", 11, lambda: press("Claude 열기", wait=0)); shot("home_kiss_after", 1); sh("input keyevent 3"); time.sleep(1); sh(f"am start -n {P}/.MainActivity"); seen(shot("home_back", 3), "뽀뽀하고 돌아온 방", (W * .16, H * .14, W * .56, H * .40))
+
+# 포즈
+press("포즈"); shot("pose_pick", 6); press("브이"); i = shot("pose_v", 2); press("의자에 앉기", must=False) or (sh("input swipe 650 1400 60 1400 400"), time.sleep(1), sh("input swipe 650 1400 60 1400 400"), time.sleep(1), press("의자에 앉기")); shot("pose_sit", 2.5)
+sh("input swipe 60 1400 650 1400 300"); sh("input swipe 60 1400 650 1400 300"); time.sleep(1); press("허리에 손", "뒷짐"); time.sleep(1.5); press("직접 만들기"); i = shot("pose_edit", 2.5)
+b = next((x[3] for x in nodes() if x[0] == "왼쪽 손"), None); check(b is not None, "포즈 만들기 화면")
+# 화면 왼쪽 손의 동그라미를 찾아 위로 끌기: 엔진이 알려 준 자리 대신 그림에서 주황 테두리 흰 동그라미를 찾음
+a = np.asarray(i).astype(int); white = (a.min(2) > 235); ys, xs = np.nonzero(white[int(H * .30):int(H * .62), int(W * .15):int(W * .46)])
+if len(xs): hx, hy = int(np.median(xs) + W * .15), int(np.median(ys) + H * .30); sh(f"input swipe {hx} {hy} {int(W*.24)} {int(H*.26)} 900")
+shot("pose_drag", 1); sh(f"input swipe {int(W*.80)} {int(H*.20)} {int(W*.50)} {int(H*.20)} 700"); shot("pose_turn", .8); press("정면 보기"); press("브이"); press("표정"); shot("pose_face", 1); press("왼쪽 윙크"); press("몸"); shot("pose_body", 1); press("좌우 바꾸기"); press("저장"); shot("pose_name", 1); press("저장"); shot("pose_saved", 2.5)
+sh("input keyevent 4"); shot("home_pose", 3.5); prefs(pose=0, poseBox="", posed=True); sh(f"am start -n {P}/.MainActivity"); time.sleep(4)
 
 # 설정
-press("설정"); shot("settings1", 1.5); sh(f"input swipe 360 1300 360 400 400"); shot("settings2", 1.2); sh("input swipe 360 1300 360 400 400"); shot("settings3", 1.2); sh("input swipe 360 1300 360 300 300"); time.sleep(1)
-press("도시"); time.sleep(1); press("예: 서울", must=False); sh("input text Seoul"); time.sleep(1); shot("city", .5); press("저장"); shot("weather", 6)
-press("메뉴에 넣을 앱"); time.sleep(3); press("~Clock", must=False); press("~Camera", must=False); shot("app_picked", .5); press("완료"); time.sleep(1); sh("input keyevent 4"); shot("home_apps", 2)
+press("설정"); shot("settings1", 1.5); sh("input swipe 360 1300 360 400 400"); shot("settings2", 1.2); sh("input swipe 360 1300 360 400 400"); shot("settings3", 1.2); sh("input swipe 360 1300 360 400 400"); shot("settings4", 1.2)
+find("도시"); time.sleep(1); press("예: 서울", must=False); sh("input text Seoul"); time.sleep(1); shot("city", .5); press("저장"); shot("weather", 6)
+find("메뉴에 넣을 앱"); time.sleep(3); press("~Clock", must=False); press("~Camera", must=False); shot("app_picked", .5); press("완료"); time.sleep(1); sh("input keyevent 4"); shot("home_apps", 2)
+apps = len([x for x in re.search(r'name="apps">([^<]*)', sh(f"cat /data/data/{P}/shared_prefs/claudechan.xml") + 'name="apps"><')[1].split(",") if x]); print("넣은 앱", apps, flush=True)
 
 # 배경화면 자리 정하기
 press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); (press("~Photo taken", must=False, wait=3) if api >= 33 else (sh(f"input swipe {int(W*.12)} {int(H*.49)} {int(W*.12)} {int(H*.49)} 90"), time.sleep(3)))
 if any("RECENT IMAGES" in x[0] for x in nodes()): print("옛 파일 고르기 창에서 못 골라서 사진 없이 진행", flush=True); sh("input keyevent 4"); time.sleep(2)
-i = shot("place_photo", 2); seen(i, "자리 정하기", (W * .3, H * .30, W * .7, H * .55)); sh(f"input swipe {int(W*.5)} {int(H*.6)} {int(W*.36)} {int(H*.63)} 700"); shot("place_moved", 2)
+i = shot("place_photo", 2); seen(i, "자리 정하기", (W * .3, H * .30, W * .7, H * .55)); sh(f"input swipe {int(W*.5)} {int(H*.6)} {int(W*.36)} {int(H*.63)} 700"); time.sleep(1)
 press("배경화면으로 설정"); shot("wall_preview", 8)
 press("Set wallpaper", "~set wallpaper", "Apply", "~set", must=False); time.sleep(2); press("Home screen", "~home screen", "~home", must=False); time.sleep(3)
 sh("input keyevent 3"); i = shot("wall_home", 6); seen(i, "배경화면", (W * .14, H * .34, W * .60, H * .52)); tap(W * .36, H * .42); shot("wall_tap", 3)
 
 # 화면에 띄우기
-sh(f"am start -n {P}/.MainActivity"); time.sleep(3); press("화면에 띄우기"); i = shot("float_on", 6); m = 250 * 300 / 160 / 1.8; seen(i, "띄우기", head()); print("창", window("클로드짱"), window("클로드짱 말풍선"), flush=True); shot("float_on2", 9)
-fx, fy = body(); tap(fx, fy - 1.25 * m); shot("float_menu", 2.2); menu(4); shot("float_shoes", 3)
-during(f"input swipe {int(fx)} {int(fy-.55*m)} {int(W*.30)} {int(H*.55-.55*m)} 2600", "float_drag", 1.6); shot("float_dropped", 2.5)
-fx, fy = body(); print("옮긴 자리", int(fx), int(fy), "목표", int(W * .30), int(H * .55), flush=True)
-if abs(fx - W * .30) > 20 or abs(fy - H * .55) > 20: bad.append("끌어 옮긴 자리")
-tap(fx, fy - 1.25 * m); shot("float_menu_left", 2.2); menu(0); shot("float_talk_nokey", 2.5); sh("service call statusbar 1"); shot("notification", 3); sh("service call statusbar 2"); time.sleep(6)
-tap(fx, fy - 1.25 * m); time.sleep(2); menu(1); shot("open_claude", 1.2); shot("open_claude2", 6); sh("input keyevent 3"); time.sleep(2)
+sh(f"am start -n {P}/.MainActivity"); time.sleep(3); press("화면에 띄우기"); i = shot("float_on", 6); seen(i, "띄우기", head()); print("창", window("클로드짱"), window("클로드짱 말풍선"), flush=True); time.sleep(5)
+hit, k = jumps("jump"); check(hit == 0 and (k > 60 or not shutil.which("ffmpeg")), f"옆으로 튀지 않음 ({hit}번)"); time.sleep(8)
+w0 = window("클로드짱"); poke(); shot("float_menu"); check(window("클로드짱") == w0, "움직이는 동안 창이 그대로"); menu("신발"); shot("float_shoes", 3)
+fx, fy = body(); during(f"input swipe {int(fx)} {int(fy-.55*m)} {int(W*.30)} {int(H*.55-.55*m)} 2600", "float_drag", 1.6); shot("float_dropped", 2.5)
+fx, fy = body(); print("옮긴 자리", int(fx), int(fy), "목표", int(W * .30), int(H * .55), flush=True); check(abs(fx - W * .30) < 20 and abs(fy - H * .55) < 20, "끌어 옮긴 자리")
+poke(); shot("float_menu_left"); menu("말 걸기"); shot("float_talk_nokey", 2.5); sh("service call statusbar 1"); shot("notification", 3); sh("service call statusbar 2"); time.sleep(5)
+
+# 두 손가락으로 크기 바꾸기
+b0 = window("클로드짱"); film("pinch", 6, lambda: pinch(fx, fy - .9 * m, fx + 60, fy - 1.0 * m, fx + 330, fy - 1.9 * m)); i = shot("pinch_big", 2.5); b1 = window("클로드짱"); print("크기", b0, "→", b1, flush=True)
+check(b0 and b1 and (b1[3] - b1[1]) > (b0[3] - b0[1]) * 1.25, "두 손가락으로 커짐"); check(window("클로드짱 무대") is None, "큰 무대가 치워짐"); seen(i, "커진 모습", head((b1[3] - b1[1]) / 2.08))
+k1 = (b1[3] - b1[1]) / 2.08; x = (b1[0] + b1[2]) / 2; y = b1[3] - .07 * k1; pinch(x, y - .9 * k1, x + 330, y - 1.5 * k1, x + 70, y - 1.0 * k1); time.sleep(3); b2 = window("클로드짱"); shot("pinch_small"); check(b2 and (b2[3] - b2[1]) < (b1[3] - b1[1]) * .8, "두 손가락으로 작아짐")
+
+# Claude 열기: 뽀뽀. 그리고 포즈를 잡은 채로도
+if prefs(boot=True, floating=True, size=250, fx=.84, fy=.86, pose=12, poseBox="0.30,0.30,1.43,0.03,-0.03,1.20", shoes=True):
+    boot(); i = shot("float_sit", 9); fx, fy = body(); seen(i, "앉아서 띄우기", (fx - .2 * m, fy - 1.40 * m, fx + .2 * m, fy - 1.0 * m)); tap(fx, fy - .95 * m); time.sleep(2); shot("float_sit_menu")
+    film("kiss", 10, lambda: menu("Claude"), rows=3); shot("kiss_after", 1); check(window("클로드짱 무대") is None, "뽀뽀 뒤 큰 무대가 치워짐"); sh("input keyevent 3"); time.sleep(2)
+prefs(pose=0, poseBox=""); boot(); time.sleep(8)
 sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19"); shot("float_low", 4); sh("dumpsys battery reset"); time.sleep(2)
-sh("am start -a android.settings.SETTINGS"); time.sleep(3); sh("cmd window user-rotation lock 1; wm user-rotation lock 1; settings put system user_rotation 1"); shot("landscape_hidden", 5); sh("cmd window user-rotation lock 0; wm user-rotation lock 0; settings put system user_rotation 0"); shot("portrait_back", 5); sh("input keyevent 3"); time.sleep(2)
+
+# 가로 화면에서도 보이는지 (유튜브 전체 화면처럼)
+sh("am start -a android.settings.SETTINGS"); time.sleep(3); sh("cmd window user-rotation lock 1; wm user-rotation lock 1; settings put system user_rotation 1"); i = shot("landscape", 6); b = window("클로드짱"); print("가로 창", b, i.size, flush=True)
+if b and i.width > i.height: k = (b[3] - b[1]) / 2.08; x, y = (b[0] + b[2]) / 2, b[3] - .07 * k; seen(i, "가로 화면", (x - .2 * k, y - 1.8 * k, x + .2 * k, y - 1.35 * k)); tap(x, y - 1.25 * k); shot("landscape_menu", 2.5); film("landscape_kiss", 9, lambda: menu("Claude"))
+else: bad.append("가로 화면에서 안 보임")
+sh("cmd window user-rotation lock 0; wm user-rotation lock 0; settings put system user_rotation 0"); time.sleep(3); sh("input keyevent 3"); seen(shot("portrait_back", 4), "세로로 돌아옴", head())
 mem1 = sh(f"dumpsys meminfo {P}")
 
-# 시험용 키를 넣어 입력칸 확인 (가짜 키라서 '키가 거절당했다'는 대사가 정상), 폰을 새로 켠 것처럼 자동으로 뜨는지도 확인
-if prefs(key="test-key-not-real", boot=True, floating=True, shoes=True):
-    sh("input keyevent 3"); time.sleep(2); print(sh(f"am broadcast -f 32 -a android.intent.action.BOOT_COMPLETED -p {P}")[-200:]); i = shot("boot", 8); seen(i, "켜질 때 자동", head())
-    fx, fy = body(); tap(fx, fy - 1.25 * m); time.sleep(2); menu(0); shot("float_input", 3); seen(shot("float_input2", 1), "입력칸 위", head()); tap(W * .60, H * .765); time.sleep(1); shot("float_key", 1); sh("input text hi"); b = window("클로드짱 입력"); print("입력칸", b, flush=True)
-    if b: tap(b[2] - 60, (b[1] + b[3]) / 2)
-    else: bad.append("입력칸")
-    shot("float_asking", .3); shot("float_answer", 5)
-    sh(f"am start -n {P}/.MainActivity"); shot("home_key", 6); press("클로드짱에게 할 말"); shot("home_keyboard", 3); sh("input text hello"); press("보내기"); shot("home_asking", .3); shot("home_answer", 5)
+# 화면 보기: 야하지 않은 추상 무늬인데 판별기가 착각하는 그림을 배경에 깔아서 확인
+guard = True; put(HERE + "/abstract.jpg", "wall.jpg"); prefs(boot=True, floating=True, guard=2, sense=1, photo=7, fx=.84, fy=.30, chatty=0); sh("settings put global policy_control null*"); boot(); shot("eyes_closed", 9)
+poke(); shot("eyes_menu"); menu("눈"); shot("consent", 2.5); press("Start now", "Start", "~start", "시작", must=False, wait=1) or (sh(f"appops set {P} PROJECT_MEDIA allow"), sh("input keyevent 4"), time.sleep(1), poke(), menu("눈")); sh("input keyevent 3")
+for _ in range(40):
+    if window("클로드짱 무대"): break
+    time.sleep(.5)
+check(window("클로드짱 무대") is not None, "야한 장면(처럼 보이는 무늬)을 가로막음"); i = shot("block", 2.2); shot("block2", 1.5)
+b = (W * .5, H - 64 * D - 24 * D - 57 * D); tap(*b); shot("block_once", 1.2); shot("block_peek", 2.5); check(window("클로드짱 무대") is None, "가로막기가 풀림")
+print("알림", re.findall(r"foregroundServiceType=\S+|types=\S+", sh(f"dumpsys activity services {P}"))[:4], flush=True); time.sleep(4); poke(); shot("eyes_open_menu"); menu("눈"); shot("eyes_off", 2.5)
+sh(f"am start -n {P}/.MainActivity"); time.sleep(4); press("설정"); find("화면 보기", 3); sh("input swipe 360 1000 360 700 300"); shot("settings_eyes", 1); find("가로막기 미리 보기"); film("block", 7, lambda: None, rows=2); tap(W * .5, H - 64 * D - 24 * D - 114 * D); shot("block_ok", 3); sh("input keyevent 3"); time.sleep(1)
 
-    # 대화 기록 화면 (시험용 대화를 넣어서 확인)
-    t0 = int(time.time() * 1000) - 86400000; T = [(True, "오늘 뭐 먹지?"), (False, "점심 메뉴는 세 가지로 좁혔습니다. 국밥, 파스타, 그리고… 두 가지였습니다."), (True, "국밥 ㄱㄱ"), (False, "탁월한 선택입니다. 제가 고른 거나 다름없군요. 뜨거우니 조심하십시오.")]
-    prefs(floating=False); open("/tmp/t.json", "w").write(json.dumps([{"me": a, "t": b, "at": t0 + i * 60000} for i, (a, b) in enumerate(T)])); d = f"/data/data/{P}/files"; own = sh(f"stat -c %u:%g {d}").strip(); adb("push", "/tmp/t.json", d + "/talk.json"); sh(f"chown {own} {d}/talk.json; restorecon {d}/talk.json")
-    sh(f"am start -n {P}/.MainActivity"); time.sleep(6); press("대화 기록"); shot("history", 1.5)
+# 켠 앱 알아보기, 화면 보여 주고 물어보기 (가짜 키라서 '키가 안 맞는다'는 대사가 정상)
+sh(f"appops set {P} GET_USAGE_STATS allow"); put("/tmp/bg.png", "wall.jpg"); guard = False; prefs(key="test-key-not-real", boot=True, floating=True, guard=0, apptalk=True, chatty=2, fx=.84, fy=.86, photo=8); boot(); time.sleep(10)
+sh("monkey -p com.google.android.deskclock -c android.intent.category.LAUNCHER 1"); 
+for _ in range(28):
+    if window("클로드짱 말풍선"): break
+    time.sleep(.5)
+check(window("클로드짱 말풍선") is not None, "켠 앱에 한마디"); shot("apptalk", 2); time.sleep(6); sh("input keyevent 3"); time.sleep(1)
+poke(); menu("화면 묻기"); shot("ask_consent", 2.5); press("Start now", "Start", "~start", "시작", must=False, wait=0); shot("ask_shot", 5); b = window("클로드짱 입력"); check(b is not None, "화면 보여 주는 입력칸")
+if b: tap(b[2] - 60, b[3] - 60); shot("ask_answer", 5)
 
-    # 시간대와 날씨에 따른 방 모습: 지금 실제로 눈과 비가 오는 도시를 찾아서 확인
-    C = {"Reykjavik": (64.15, -21.94), "Tromso": (69.65, 18.96), "Sapporo": (43.06, 141.35), "Anchorage": (61.22, -149.9), "Oslo": (59.91, 10.75), "Helsinki": (60.17, 24.94), "Seattle": (47.61, -122.33), "Vancouver": (49.28, -123.12), "Bergen": (60.39, 5.32), "London": (51.51, -.13),
-         "Singapore": (1.35, 103.82), "Kuala Lumpur": (3.14, 101.69), "Jakarta": (-6.21, 106.85), "Manila": (14.6, 120.98), "Bogota": (4.71, -74.07), "Quito": (-.18, -78.47), "Montreal": (45.5, -73.57), "Moscow": (55.76, 37.62), "Yakutsk": (62.03, 129.7), "Akita": (39.72, 140.1)}
-    code = {}
-    for _ in range(4):
-        if code: break
-        try: now = json.load(urllib.request.urlopen("https://api.open-meteo.com/v1/forecast?latitude=" + ",".join(str(v[0]) for v in C.values()) + "&longitude=" + ",".join(str(v[1]) for v in C.values()) + "&current=weather_code", timeout=30)); code = {n: d["current"]["weather_code"] for n, d in zip(C, now)}
-        except Exception as e: print("날씨 조회 실패", e); time.sleep(5)
-    print(code, flush=True); snow = next((n for n, c in code.items() if 71 <= c <= 77 or c in (85, 86)), None); rain = next((n for n, c in code.items() if 51 <= c <= 67 or 80 <= c <= 82), None)
-    sh("settings put global auto_time 0")
-    for name, clock, city in (("scene_night", "2230", None), ("scene_dusk", "1740", None), ("scene_dawn", "0640", None), ("scene_snow", "1100", snow), ("scene_rain", "1500", rain)):
-        if city is None and name in ("scene_snow", "scene_rain"): continue
-        kv = dict(floating=False, weather=2 if city else 0)
-        if city: kv.update(lat=C[city][0], lon=C[city][1], city=city)
-        if city == "": continue
-        prefs(**kv); sh(f"date 1226{clock}2026.00"); sh(f"am start -n {P}/.MainActivity"); shot(name, 18 if city else 9)
+# 입력칸 확인
+fx, fy = body(); time.sleep(5); poke(); menu("말 걸기"); shot("float_input", 3); seen(shot("float_input2", 1), "입력칸 위", head()); sh("input text hi"); b = window("클로드짱 입력"); print("입력칸", b, flush=True)
+if b: tap(b[2] - 60, (b[1] + b[3]) / 2)
+else: bad.append("입력칸")
+shot("float_asking", .3); shot("float_answer", 5)
+sh(f"am start -n {P}/.MainActivity"); shot("home_key", 6); press("클로드짱에게 할 말"); shot("home_keyboard", 3); sh("input text hello"); press("보내기"); shot("home_answer", 5)
+
+# 대화 기록 화면 (시험용 대화를 넣어서 확인)
+t0 = int(time.time() * 1000) - 86400000; T = [(True, "오늘 뭐 먹지?"), (False, "점심 후보는 세 개예요. 국밥, 파스타, 그리고… 두 개였다. 둘 다 맛있겠죠?"), (True, "국밥 ㄱㄱ"), (False, "좋아요! 제가 고른 거나 다름없네요. 뜨거우니까 후후 불어 먹어요.")]
+prefs(floating=False); open("/tmp/t.json", "w").write(json.dumps([{"me": a, "t": b, "at": t0 + i * 60000} for i, (a, b) in enumerate(T)])); put("/tmp/t.json", "talk.json")
+sh(f"am start -n {P}/.MainActivity"); time.sleep(6); press("대화 기록"); shot("history", 1.5)
+
+# 시간대와 날씨에 따른 방 모습: 지금 실제로 눈과 비가 오는 도시를 찾아서 확인
+C = {"Reykjavik": (64.15, -21.94), "Tromso": (69.65, 18.96), "Sapporo": (43.06, 141.35), "Anchorage": (61.22, -149.9), "Oslo": (59.91, 10.75), "Helsinki": (60.17, 24.94), "Seattle": (47.61, -122.33), "Vancouver": (49.28, -123.12), "Bergen": (60.39, 5.32), "London": (51.51, -.13),
+     "Singapore": (1.35, 103.82), "Kuala Lumpur": (3.14, 101.69), "Jakarta": (-6.21, 106.85), "Manila": (14.6, 120.98), "Bogota": (4.71, -74.07), "Quito": (-.18, -78.47), "Montreal": (45.5, -73.57), "Moscow": (55.76, 37.62), "Yakutsk": (62.03, 129.7), "Akita": (39.72, 140.1)}
+code = {}
+for _ in range(4):
+    if code: break
+    try: now = json.load(urllib.request.urlopen("https://api.open-meteo.com/v1/forecast?latitude=" + ",".join(str(v[0]) for v in C.values()) + "&longitude=" + ",".join(str(v[1]) for v in C.values()) + "&current=weather_code", timeout=30)); code = {n: d["current"]["weather_code"] for n, d in zip(C, now)}
+    except Exception as e: print("날씨 조회 실패", e); time.sleep(5)
+print(code, flush=True); snow = next((n for n, c in code.items() if 71 <= c <= 77 or c in (85, 86)), None)
+sh("settings put global auto_time 0")
+for name, clock, city in (("scene_night", "2230", None), ("scene_snow", "1100", snow)):
+    if city is None and name == "scene_snow": continue
+    kv = dict(floating=False, weather=2 if city else 0, greeted=0)
+    if city: kv.update(lat=C[city][0], lon=C[city][1], city=city)
+    kv.pop("greeted"); prefs(**kv); sh(f"date 1226{clock}2026.00"); sh(f"am start -n {P}/.MainActivity"); shot(name, 18 if city else 9)
 
 mem = mem1; open(f"{OUT}/meminfo.txt", "w").write(mem); print("\n".join(l for l in mem.splitlines() if re.search(r"TOTAL|Graphics|Native Heap|EGL|GL ", l)), flush=True)
-open(f"{OUT}/top.txt", "w").write(sh("top -b -n 2 -d 3 | head -60")); open(f"{OUT}/windows.txt", "w").write(sh("dumpsys window windows"))
 log = adb("logcat", "-d", t=60); open(f"{OUT}/logcat.txt", "w").write(log); crash = adb("logcat", "-d", "-b", "crash"); open(f"{OUT}/crash.txt", "w").write(crash)
 mine = [l for l in log.splitlines() if "claudechan" in l and re.search(r" [EWF] ", l)]; print("\n".join(mine[-60:]), flush=True)
 if re.search(P + r"|libchara", crash) or re.search(r"ANR in " + P, log): print(crash[-6000:]); sys.exit("앱이 죽었거나 멈췄음")
-if bad: sys.exit("캐릭터가 안 보임: " + ", ".join(bad))
+if bad: sys.exit("확인할 것: " + ", ".join(bad))
 print("끝: 문제없음")

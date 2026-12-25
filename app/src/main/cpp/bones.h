@@ -121,5 +121,5 @@ enum Bone {
   B_HairBack_RR5 = 117,
   BONE_COUNT = 118
 };
-// 표정 순서: 활짝웃음, 짜증, 무표정, 놀람, 부끄러움, 눈깜빡임, 윙크_왼쪽, 윙크_오른쪽, 입_아, 입_이, 입_우, 입_에, 입_오
-enum Morph { MF_SMILE, MF_ANNOYED, MF_FLAT, MF_SURPRISE, MF_SHY, MF_BLINK, MF_WINK_L, MF_WINK_R, MF_A, MF_I, MF_U, MF_E, MF_O, MORPH_COUNT };
+// 표정 순서: 활짝웃음, 짜증, 무표정, 놀람, 부끄러움, 눈깜빡임, 윙크_왼쪽, 윙크_오른쪽, 입_아, 입_이, 입_우, 입_에, 입_오, 뽀뽀
+enum Morph { MF_SMILE, MF_ANNOYED, MF_FLAT, MF_SURPRISE, MF_SHY, MF_BLINK, MF_WINK_L, MF_WINK_R, MF_A, MF_I, MF_U, MF_E, MF_O, MF_CHU, MORPH_COUNT };

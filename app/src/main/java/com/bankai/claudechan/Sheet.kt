@@ -53,12 +53,12 @@ open class Sheet(c: Context, title: String, body: String? = null, scroll: Boolea
 }
 
 /** Gemini 키 넣는 창 */
-class KeySheet(a: Activity, done: () -> Unit) : Sheet(a, "Gemini 키 넣기", "대화는 구글 Gemini의 무료 등급으로 합니다. 결제 정보는 필요 없어요.\n\n1. 아래 버튼으로 구글 AI Studio를 열고 로그인\n2. ‘API 키 만들기’를 누르고 나온 키를 복사\n3. 돌아와서 아래에 붙여넣기") {
+class KeySheet(a: Activity, done: () -> Unit) : Sheet(a, "Gemini 키 넣기", "대화는 구글 Gemini의 무료 등급으로 해요. 결제 정보는 필요 없어요.\n\n1. 아래 버튼으로 구글 AI Studio를 열고 로그인\n2. ‘API 키 만들기’를 누르고 나온 키를 복사\n3. 돌아와서 아래에 붙여넣기") {
     init {
         val p = Prefs(a); val main = Handler(Looper.getMainLooper())
         button("키 받으러 가기", false, false) { Launch.web(a, "https://aistudio.google.com/apikey") }
         val e = input("여기에 키 붙여넣기", p.key, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-        val n = note("키는 이 폰에만 저장됩니다. 무료 등급에서는 보낸 대화가 구글의 서비스 개선에 쓰일 수 있으니, 민감한 이야기는 피해 주세요.")
+        val n = note("키는 이 폰에만 저장돼요. 무료 등급에서는 보낸 대화와 화면 그림이 구글의 서비스 개선에 쓰일 수 있으니, 민감한 내용은 피해 주세요.")
         lateinit var ok: TextView; var busy = false
         fun label() { ok.text = if (busy) "확인하는 중…" else if (e.text.isBlank()) "복사한 키 붙여넣기" else "확인하고 저장" }
         ok = add("", true, false) {
@@ -115,8 +115,8 @@ class AppSheet(a: Activity, done: () -> Unit) : Sheet(a, "바로가기에 넣을
 }
 
 /** 다른 앱 위에 표시 허용 안내 */
-fun overlaySheet(a: Activity) = Sheet(a, "‘다른 앱 위에 표시’를 켜 주세요", "다음 화면 목록에서 클로드짱을 찾아 스위치를 켜고 돌아오시면 바로 나옵니다.\n\n스위치가 회색이거나 ‘제한된 설정’이라고 나오면\n1. ‘앱 정보 열기’를 누르고\n2. 오른쪽 위 ⋮ → ‘제한된 설정 허용’\n3. 돌아와서 스위치를 다시 켜 주세요.")
+fun overlaySheet(a: Activity) = Sheet(a, "‘다른 앱 위에 표시’를 켜 주세요", "다음 화면 목록에서 클로드짱을 찾아 스위치를 켜고 돌아오면 바로 나와요.\n\n스위치가 회색이거나 ‘제한된 설정’이라고 나오면\n1. ‘앱 정보 열기’를 누르고\n2. 오른쪽 위 ⋮ → ‘제한된 설정 허용’\n3. 돌아와서 스위치를 다시 켜 주세요.")
     .button("허용하러 가기", true) { try { a.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + a.packageName))) } catch (e: Exception) { appInfo(a) } }
     .button("앱 정보 열기", false, false) { appInfo(a) }.show()
 
-private fun appInfo(a: Activity) = a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.packageName)))
+fun appInfo(a: Activity) = a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.packageName)))

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +12,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
+import java.io.ByteArrayOutputStream
 import kotlin.random.Random
 
 /** 클로드짱이 서 있는 곳(앱 화면, 둥둥 창, 배경화면)이 해 줘야 하는 일 */
@@ -21,7 +23,11 @@ interface Body {
     fun thinking()
     fun hideBubble()
     fun leaveFor(open: () -> Unit) = open()
+    /** 화면 앞까지 튀어나와 뽀뽀하고, 입술이 닿은 다음 then 을 실행 */
+    fun kiss(then: () -> Unit) = then()
     fun needKey() {}
+    /** 포즈가 바뀌어서 차지하는 자리가 달라졌을 때 */
+    fun posed() {}
 }
 
 /** 언제 무엇을 하고 무슨 말을 할지 정하는 곳. 전부 메인 스레드에서 돈다. */
@@ -45,6 +51,9 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     private var toldHot = 0L
     private var toldFull = false
     private val now get() = SystemClock.elapsedRealtime()
+    /** 가로 화면(영상이나 게임)에서는 먼저 말을 걸지 않음 */
+    var hush = false
+    private var odd = 0; private var front: String? = null; private var frontAt = 0L; private var lastApp = 0L; private val told = HashMap<Front.Kind, Long>()
 
     private val hide = Runnable { b.hideBubble() }
     private val tick = object : Runnable { override fun run() { if (!on) return; think(); h.postDelayed(this, 1000) } }
@@ -56,7 +65,8 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     // ───────── 켜고 끄기 ─────────
     fun start(greet: Boolean) {
         if (on) return
-        on = true; touched = now; nextAct = now + 9000; applyLook()
+        b.stage.action().let { if (it == Act.PEEK || it == Act.BLOCK) b.stage.play(Act.NONE) }
+        on = true; touched = now; nextAct = now + 9000; applyLook(); Poses.apply(b.ctx, b.stage, p); front = null
         // 화면을 껐다 켤 때마다 처음부터 다시 재면 영영 말을 못 거니, 때가 지났으면 켜고 나서 곧 말함
         if (nextTalk == 0L || place == Place.HOME) planTalk() else nextTalk = maxOf(nextTalk, now + Random.nextLong(5000, 14_000))
         applyMotion()
@@ -68,6 +78,7 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     }
 
     fun greet() { if (!on || asking) return; if (asleep) doze(false); planTalk(); say(Lines.greet(Status.now(b.ctx).hour, p.nick)) }
+    fun wake() { if (asleep) doze(false); touched = now }
 
     fun stop() {
         if (!on) return
@@ -90,26 +101,36 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     // ───────── 말하기 ─────────
     fun say(l: Line, hold: Long = 0) {
         if (!on) return
-        h.removeCallbacks(hide)
-        if (l.act != Act.NONE) b.stage.play(l.act)
+        h.removeCallbacks(hide); act(l.act)
         if (l.text.isEmpty()) return
-        val s = Speech(l.text); b.bubble(s)
-        b.stage.run { Native.speak(it, s.vowels, Speech.UNIT / 1000f) }
-        if (l.mood != Mood.CALM) b.stage.mood(l.mood, if (l.mood == Mood.SMILE) .42f else if (l.mood == Mood.SHY) .5f else .85f, s.ms / 1000f + 1.4f) else b.stage.mood(Mood.CALM, 0f, 0f)
+        val s = voice(l); b.bubble(s)
         val stay = maxOf(s.stay, hold); quietUntil = now + stay; h.postDelayed(hide, stay); nextAct = maxOf(nextAct, now + stay + 3000)
     }
+
+    /** 입과 표정만 움직임 (말풍선은 부르는 쪽에서) */
+    fun voice(l: Line): Speech {
+        val s = Speech(l.text); b.stage.run { Native.speak(it, s.vowels, Speech.UNIT / 1000f) }
+        if (l.mood != Mood.CALM) b.stage.mood(l.mood, if (l.mood == Mood.SMILE) .42f else if (l.mood == Mood.SHY) .5f else .85f, s.ms / 1000f + 1.4f) else b.stage.mood(Mood.CALM, 0f, 0f); return s
+    }
+
+    /** 포즈를 잡고 있을 땐 그 포즈를 흐트러뜨리는 동작은 하지 않음 */
+    private fun act(a: Int) {
+        if (a == Act.NONE || (p.pose != 0 && a in BODY) || (a in LEGS && Poses.low(p))) return
+        b.stage.play(a); h.removeCallbacks(unhide); if (a == Act.PEEK) h.postDelayed(unhide, 5200)
+    }
+    private val unhide = Runnable { b.stage.play(Act.NONE) } // 눈 가리기는 풀어 줄 때까지 계속됨
 
     fun dismiss() { h.removeCallbacks(hide); b.hideBubble(); quietUntil = now }
 
     /** Gemini 와 대화 */
-    fun ask(text: String) {
-        val t = text.trim(); if (t.isEmpty() || asking) return
+    fun ask(text: String, shot: Bitmap? = null) {
+        val t = text.trim().ifEmpty { if (shot != null) "이 화면 좀 봐 줘. 뭐가 있어?" else "" }; if (t.isEmpty() || asking) return
         poke(); if (p.key.isEmpty()) { say(Lines.noKey()); b.needKey(); return }
         asking = true; h.removeCallbacks(hide); b.thinking(); b.stage.cmd(Native.HUSH); b.stage.play(Act.THINK); quietUntil = now + 60_000
         val again = object : Runnable { override fun run() { if (asking) { b.stage.play(Act.THINK); h.postDelayed(this, 3300) } } }; h.postDelayed(again, 3300)
         Thread {
             var r: Reply? = null; var e: Throwable? = null
-            try { r = talk.ask(t) } catch (x: Throwable) { e = x }
+            try { r = talk.ask(t, shot?.let { squeeze(it) }) } catch (x: Throwable) { e = x }
             mail.post {
                 asking = false; h.removeCallbacks(again); if (!on) return@post
                 if (r == null) { say(Lines.error(e!!)); return@post }
@@ -117,19 +138,30 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
                 say(r.line)
                 when (r.todo) {
                     "open_claude" -> h.postDelayed({ if (on) goClaude() }, (Speech(r.line.text).ms).coerceAtMost(3500))
+                    "kiss" -> h.postDelayed({ if (on) b.kiss {} }, (Speech(r.line.text).ms + 500).coerceAtMost(3500))
+                    "sit" -> setPose(12); "stand" -> setPose(0)
                     "shoes_off" -> setShoes(false, false); "shoes_on" -> setShoes(true, false); "sleep" -> h.postDelayed({ if (on) doze(true) }, Speech(r.line.text).stay)
                 }
             }
         }.start()
     }
 
+    /** 글씨를 읽을 수 있는 정도로만 줄여서 보냄 */
+    private fun squeeze(b: Bitmap): ByteArray { val o = ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 82, o); return o.toByteArray() }
+
     // ───────── 바로가기와 옷 ─────────
     fun openClaude() {
-        poke()
-        if (Launch.hasClaude(b.ctx)) say(Lines.openClaude()) else say(Lines.noClaude())
-        h.postDelayed({ if (on) goClaude() }, 1500)
+        poke(); val has = Launch.hasClaude(b.ctx)
+        if (p.kiss && place != Place.WALL && has) { goClaude(); return }
+        say(if (has) Lines.openClaude() else Lines.noClaude()); h.postDelayed({ if (on) goClaude() }, if (has) 1500 else 2600)
     }
-    private fun goClaude() = b.leaveFor { Launch.claude(b.ctx) }
+    private fun goClaude() { if (p.kiss && place != Place.WALL) b.kiss { b.leaveFor { Launch.claude(b.ctx) } } else b.leaveFor { Launch.claude(b.ctx) } }
+    /** 뽀뽀하고 제자리로 돌아온 뒤 */
+    fun kissed() { touched = now; if (on && Random.nextInt(5) < 3) say(Lines.kissed()) }
+    fun resized(bigger: Boolean?) { touched = now; if (on && !asking && bigger != null && Random.nextInt(5) < 2) say(Lines.resized(bigger)) }
+    fun blush() { if (on && !asking) { wake(); buzz(14); say(Lines.blush()) } }
+    fun afterBlock(why: Int) { touched = now; if (on) say(Lines.afterBlock(why)) }
+    private fun setPose(id: Int) { p.pose = id; p.poseBox = ""; Poses.apply(b.ctx, b.stage, p); Poses.measure(b.stage, p) { b.posed() } }
     fun openApp(pkg: String) { poke(); say(Lines.openApp(Launch.name(b.ctx, pkg))); h.postDelayed({ if (on) b.leaveFor { Launch.app(b.ctx, pkg) } }, 700) }
     fun toggleShoes() { poke(); setShoes(!p.shoes, true) }
     private fun setShoes(v: Boolean, speak: Boolean) { p.shoes = v; b.stage.cmd(Native.SHOES, if (v) 1f else 0f); if (speak) say(if (v) Lines.shoesOn() else Lines.shoesOff()) }
@@ -140,14 +172,15 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     override fun onTap(part: Int) {
         buzz(12); if (asking) return
         if (poke()) { say(Lines.wake()); return }
-        when (part) { Part.CHEEK_L, Part.NOSE -> b.stage.play(Act.POKE_L); Part.CHEEK_R -> b.stage.play(Act.POKE_R) }
-        say(Lines.tap(part, p.shoes))
+        val l = Lines.tap(part, p.shoes)
+        if (l.act == Act.NONE) when (part) { Part.CHEEK_L, Part.NOSE -> b.stage.play(Act.POKE_L); Part.CHEEK_R -> b.stage.play(Act.POKE_R) }
+        say(l)
     }
     override fun onPat(start: Boolean, ms: Long) { touched = now; if (start) { if (asleep) doze(false); buzz(10) } else if (ms > 700 && !asking) say(Lines.pat(ms > 3500)) }
     override fun onGrab() { poke(); buzz(25); if (!asking && Random.nextInt(3) == 0) say(Lines.grab()) else if (!asking) dismiss() }
     override fun onDrop() { touched = now; if (!asking && Random.nextInt(2) == 0) h.postDelayed({ if (on) say(Lines.drop()) }, 650) }
 
-    private fun buzz(ms: Long) { if (p.vibrate) try { b.ctx.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(ms, 70)) } catch (_: Exception) {} }
+    fun buzz(ms: Long) { if (p.vibrate) try { b.ctx.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(ms, 70)) } catch (_: Exception) {} }
 
     // ───────── 혼자 있을 때 ─────────
     private fun doze(v: Boolean) { asleep = v; b.stage.cmd(Native.SLEEP, if (v) 1f else 0f); if (v) dismiss(); applyMotion() }
@@ -161,10 +194,12 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
         val idle = now - touched; val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY); val night = hour >= 23 || hour < 6
         if (!asleep && idle > (if (night) 4 else 14) * 60_000L) { doze(true); return }
         if (now > nextTalk) {
-            planTalk(); if (place == Place.WALL || (asleep && night)) return
-            if (asleep) doze(false); applyLook(); Sky.refresh(b.ctx); say(Lines.chat(Status.now(b.ctx))); return
+            planTalk(); if (place == Place.WALL || hush || (asleep && night)) return
+            if (asleep) doze(false); applyLook(); Sky.refresh(b.ctx); say(Lines.chat(Status.now(b.ctx), p.nick)); return
         }
+        if (place == Place.FLOAT && p.apptalk && ++odd % 2 == 0 && watchApp(night)) return
         if (asleep || now < nextAct) return
+        if (p.pose != 0) { nextAct = now + Random.nextLong(30_000, 70_000); b.stage.play(if (night) listOf(Act.YAWN, Act.LOOK_AROUND).random() else Act.LOOK_AROUND); return }
         nextAct = now + Random.nextLong(14_000, 34_000)
         val st = Status.now(b.ctx); val w = st.weather
         val pool = arrayListOf(Act.LOOK_AROUND, Act.LOOK_AROUND, Act.HAIRPIN, Act.HAIRPIN, Act.STRETCH, Act.THINK, Act.WATCH, Act.STUMBLE)
@@ -174,6 +209,17 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
         val a = pool.random(); b.stage.play(a)
         // 실수한 뒤에는 헛기침하고 아무 일 없던 척
         if (a == Act.STUMBLE || (a == Act.WATCH && Random.nextBoolean())) h.postDelayed({ if (on && now > quietUntil) b.stage.play(Act.COUGH) }, if (a == Act.STUMBLE) 1750 else 3150)
+    }
+
+    /** 켠 앱을 알아보고 가끔 한마디. 같은 종류는 세 시간에 한 번, 아무리 자주여도 12분에 한 번 */
+    private fun watchApp(night: Boolean): Boolean {
+        val f = Front.now(b.ctx) ?: return false
+        if (f != front) { val first = front == null; front = f; frontAt = if (first) 0 else now; return false }
+        if (frontAt == 0L || now - frontAt < 4000) return false
+        frontAt = 0; if (hush || p.chatty == 0 || asleep && night) return false
+        val k = Front.kind(b.ctx, f) ?: return false; val gap = if (p.chatty == 2) 6 * 60_000L else 12 * 60_000L
+        if (now - lastApp < gap || now - (told[k] ?: -10_000_000_000L) < 3 * 3600_000L) return false
+        if (asleep) doze(false); lastApp = now; told[k] = now; say(Lines.app(k, night)); return true
     }
 
     private fun battery(i: Intent) {
@@ -191,5 +237,12 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
             t >= 43 && now - toldHot > 40 * 60_000L -> { toldHot = now; wakeSay(Lines.hot(t)) }
         }
     }
-    private fun wakeSay(l: Line) { if (p.chatty == 0 && place != Place.HOME) { if (l.act != Act.NONE) b.stage.play(l.act); return }; if (asleep) doze(false); touched = now; say(l) }
+    private fun wakeSay(l: Line) { if ((p.chatty == 0 || hush) && place != Place.HOME) { if (l.act != Act.NONE) b.stage.play(l.act); return }; if (asleep) doze(false); touched = now; say(l) }
+
+    private companion object {
+        /** 포즈를 잡고 있을 때 하지 않는 동작 */
+        val BODY = setOf(Act.BOW, Act.HOP, Act.STUMBLE, Act.STRETCH, Act.LAND)
+        /** 앉아 있을 때 하지 않는 동작 */
+        val LEGS = setOf(Act.CHEER, Act.STARTLE, Act.BLOWKISS, Act.POKE_BELLY, Act.TIRED)
+    }
 }

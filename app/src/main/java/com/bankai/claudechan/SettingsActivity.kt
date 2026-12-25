@@ -31,7 +31,8 @@ class SettingsActivity : Activity() {
     }
 
     override fun onResume() {
-        super.onResume(); if (wantFloat && Settings.canDrawOverlays(this)) FloatService.start(this); wantFloat = false; list.postDelayed({ if (!isDestroyed) build() }, 60); build()
+        super.onResume(); if (wantFloat && Settings.canDrawOverlays(this)) { FloatService.start(this); if (wantEyes) list.postDelayed({ if (!isDestroyed) FloatService.inst?.askEyes(false) }, 1200) }; wantFloat = false; wantEyes = false
+        if (wantUsage) { wantUsage = false; if (Front.allowed(this)) p.apptalk = true }; list.postDelayed({ if (!isDestroyed) build() }, 60); build()
         Sky.refresh(this) { if (!isDestroyed && it != null) build() }
     }
 
@@ -63,20 +64,33 @@ class SettingsActivity : Activity() {
         val y = scroll.scrollY; list.removeAllViews()
         group("대화") {
             nav("Gemini 키", if (p.key.isEmpty()) "넣으면 클로드짱과 대화할 수 있어요 (무료)" else "연결할 준비가 됐어요", if (p.key.isEmpty()) "없음" else "있음") { KeySheet(this) { build() }.apply { setOnDismissListener { build() } }.show() }
-            nav("나를 부르는 이름", null, p.nick.ifEmpty { "안 정함" }) { ask("나를 부르는 이름", "비워 두면 이름 없이 말해요.", "예: 반카이", p.nick) { p.nick = it; build() } }
+            nav("나를 부르는 이름", null, p.nick.ifEmpty { "안 정함" }) { ask("나를 부르는 이름", "적은 그대로 불러요. 비워 두면 이름 없이 말해요.", "예: 반카이", p.nick) { p.nick = it; build() } }
             nav("대화 기록", "최근 대화 60마디까지 이 폰에만 남아요") { HistorySheet(this).show() }
         }
         group("화면에 띄우기") {
             toggle("다른 앱 위에 띄우기", "꾹 눌러 옮기고, 톡 누르면 메뉴가 나와요", FloatService.running) { on -> if (!on) FloatService.stop(this) else if (!FloatService.start(this)) { wantFloat = true; build(); overlaySheet(this) } }
-            val sub = text(name(p.size), 14f, C.sub); val r = line("크기", null, sub, null); r.orientation = LinearLayout.VERTICAL
-            r.removeAllViews(); r.addView(row { addView(text("크기", 15.5f), lp(0, WRAP, 1f)); addView(sub) }, lp(MATCH, WRAP))
-            r.addView(SeekBar(this).apply { max = 26; progress = (p.size - 140) / 10; progressTintList = ColorStateList.valueOf(C.orange); thumbTintList = ColorStateList.valueOf(C.orange); contentDescription = "크기"; setPadding(dp(10), dp(12), dp(10), dp(8)); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar, v: Int, u: Boolean) { if (u) { p.size = 140 + v * 10; sub.text = name(p.size); changed() } }; override fun onStartTrackingTouch(s: SeekBar) {}; override fun onStopTrackingTouch(s: SeekBar) {} }) }, lp(MATCH, WRAP))
+            val at = p.place(false); val sub = text(name(at.size), 14f, C.sub); val r = line("크기", null, sub, null); r.orientation = LinearLayout.VERTICAL
+            r.removeAllViews(); r.addView(row { addView(text("크기", 15.5f), lp(0, WRAP, 1f)); addView(sub) }, lp(MATCH, WRAP)); r.addView(text("두 손가락으로 벌리거나 오므려도 돼요. 가로 화면의 자리와 크기는 따로 기억해요.", 13f, C.sub), lp(MATCH, WRAP) { topMargin = dp(3) })
+            r.addView(SeekBar(this).apply { max = (FloatService.LARGEST - FloatService.SMALLEST) / 10; progress = (at.size - FloatService.SMALLEST) / 10; progressTintList = ColorStateList.valueOf(C.orange); thumbTintList = ColorStateList.valueOf(C.orange); contentDescription = "크기"; setPadding(dp(10), dp(12), dp(10), dp(8)); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar, v: Int, u: Boolean) { if (u) { val n = FloatService.SMALLEST + v * 10; val q = p.place(false); p.place(false, Prefs.Place(q.x, q.y, n)); sub.text = name(n); changed() } }; override fun onStartTrackingTouch(s: SeekBar) {}; override fun onStopTrackingTouch(s: SeekBar) {} }) }, lp(MATCH, WRAP))
+            toggle("Claude 열 때 뽀뽀", "화면까지 튀어나와서 한 번 하고 열어 줘요", p.kiss) { p.kiss = it }
             choice("먼저 말 걸기", "충전, 배터리 부족 같은 알림도 여기에 따라요", listOf("안 함", "가끔", "자주"), p.chatty) { p.chatty = it }
-            toggle("가로 화면에서 숨기기", "영상이나 게임을 볼 때 비켜 줘요", p.hideLand) { p.hideLand = it; changed() }
+            toggle("가로 화면에서 숨기기", "켜 두지 않아도 가로 화면에서는 먼저 말을 걸지 않아요", p.hideLand) { p.hideLand = it; changed() }
             toggle("폰을 켜면 자동으로 띄우기", null, p.boot) { p.boot = it }
+        }
+        group("화면 보기") {
+            choice("야한 장면이 나오면", "이 폰 안에서만 판별해요. 화면 그림은 저장하거나 보내지 않아요", listOf("그냥 두기", "얼굴만 붉힘", "가로막기"), p.guard) { setGuard(it) }
+            if (p.guard > 0) {
+                val on = FloatService.inst?.watch?.on == true
+                nav(if (on) "화면을 같이 보는 중" else "지금은 눈을 감고 있어요", if (on) "야한 장면이 나오는지 지켜보고 있어요" else "화면을 잠그거나 폰을 껐다 켜면 다시 켜야 해요", if (on) "끄기" else "켜기") { if (on) { FloatService.inst?.closeEyes(false); build() } else openEyes() }
+                choice("눈치", "예민할수록 수영복 같은 것에도 반응해요", listOf("둔하게", "보통", "예민하게"), p.sense) { p.sense = it; changed() }
+                if (p.guard == 2) nav("가로막기 미리 보기", "야한 장면 없이 한 번 해 봐요") { needFloat { FloatService.inst?.previewBlock() } }
+            }
+            toggle("켠 앱을 알아보고 한마디", "앱 이름만 이 폰 안에서 읽어요. 은행처럼 모르는 앱에서는 조용히 있어요", p.apptalk && Front.allowed(this)) { on -> if (!on) p.apptalk = false else if (Front.allowed(this)) p.apptalk = true else { wantUsage = true; usageSheet(); build() } }
+            line("화면 보여 주고 물어보기", "클로드짱을 톡 누르고 ‘화면 묻기’를 누르면, 그때 한 장만 찍어서 Gemini에게 물어봐요.", null, null)
         }
         group("배경화면") { nav("서는 자리와 뒤 사진", "움직이는 배경화면으로 세워 둬요") { startActivity(Intent(this, PlaceActivity::class.java)) } }
         group("클로드짱") {
+            nav("포즈", "골라서 세워 두거나 직접 만들 수 있어요", (Poses.ready + Poses.mine(this)).firstOrNull { it.id == p.pose }?.name ?: "알아서") { startActivity(Intent(this, PoseActivity::class.java)) }
             toggle("신발", null, p.shoes) { p.shoes = it; changed() }
             choice("움직임", "부드러울수록 배터리를 더 써요", listOf("절전", "보통", "부드럽게"), p.motion) { p.motion = it; changed() }
             toggle("만질 때 진동", null, p.vibrate) { p.vibrate = it }
@@ -91,13 +105,28 @@ class SettingsActivity : Activity() {
         }
         group("알아 두기") {
             line("비공식 팬 앱", "Anthropic이 만든 앱이 아니며, 대화는 구글 Gemini가 만들어요. 답이 틀릴 수 있으니 중요한 건 꼭 확인해 주세요.", null, null)
-            line("도움받은 것들", "날씨 Open-Meteo.com (CC BY 4.0)\n아이콘 Phosphor Icons (MIT)\n발 모양 참고 MakeHuman (CC0)\n그림 읽기 stb_image (퍼블릭 도메인)", null) { Launch.web(this, "https://open-meteo.com/") }
+            line("도움받은 것들", "날씨 Open-Meteo.com (CC BY 4.0)\n아이콘 Phosphor Icons (MIT)\n발 모양 참고 MakeHuman (CC0)\n그림 읽기 stb_image (퍼블릭 도메인)\n야한 장면 판별 NSFWJS (MIT)", null) { Launch.web(this, "https://open-meteo.com/") }
         }
         list.addView(text("클로드짱 ${packageManager.getPackageInfo(packageName, 0).versionName}", 12.5f, C.sub).apply { gravity = Gravity.CENTER }, lp(MATCH, WRAP) { topMargin = dp(22) }); scroll.post { scroll.scrollTo(0, y) }
     }
 
-    private fun name(v: Int) = when { v < 190 -> "작게"; v < 270 -> "보통"; v < 340 -> "크게"; else -> "아주 크게" }
+    private fun name(v: Int) = when { v < 150 -> "아주 작게"; v < 210 -> "작게"; v < 290 -> "보통"; v < 380 -> "크게"; else -> "아주 크게" }
     private fun changed() { FloatService.inst?.settingsChanged() }
+
+    // ───────── 화면 보기 ─────────
+    private var wantUsage = false; private var wantEyes = false
+    private fun needFloat(f: () -> Unit) { if (FloatService.running) f() else if (FloatService.start(this)) list.postDelayed({ if (!isDestroyed) { build(); f() } }, 900) else { wantFloat = true; overlaySheet(this) } }
+    private fun openEyes() { if (!Settings.canDrawOverlays(this)) wantEyes = true; needFloat { FloatService.inst?.askEyes(false) } }
+    private fun setGuard(k: Int) {
+        if (k == 0) { p.guard = 0; changed(); if (FloatService.inst?.watch?.on == true) FloatService.inst?.closeEyes(false); build(); return }
+        if (FloatService.inst?.watch?.on == true) { p.guard = k; changed(); build(); return }
+        val old = p.guard; var yes = false
+        Sheet(this, "화면을 같이 볼게요", "야한 장면이 나오는지 클로드짱이 옆에서 지켜봐요.\n\n· 판별은 이 폰 안에서만 해요. 화면 그림은 저장하지도, 보내지도 않아요.\n· 다음에 나오는 안드로이드의 화면 공유 창에서 ‘시작’을 눌러 주세요. 보는 동안 위쪽에 공유 표시가 떠 있어요.\n· 화면을 잠그면 꺼질 수 있어요. 그땐 클로드짱을 눌러 다시 켜면 돼요.\n· 가끔 아무것도 아닌 걸 야하다고 착각할 수도 있어요.")
+            .button("켜기", true) { yes = true; p.guard = k; changed(); build(); openEyes() }.button("나중에", false) {}.apply { setOnDismissListener { if (!yes) { p.guard = old; build() } } }.show()
+    }
+    private fun usageSheet() = Sheet(this, "‘사용 정보 접근’을 켜 주세요", "지금 앞에 떠 있는 앱이 무엇인지 이름만 알아보는 데 써요. 이 폰 안에서만 읽고 어디에도 보내지 않아요.\n\n다음 화면에서 클로드짱을 찾아 스위치를 켜고 돌아와 주세요.\n\n스위치가 회색이면 ‘앱 정보 열기’ → 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 먼저 눌러 주세요.")
+        .button("허용하러 가기", true) { try { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, android.net.Uri.parse("package:$packageName"))) } catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) } catch (e2: Exception) { Toast.makeText(this, "이 폰에는 그 설정 화면이 없어요", Toast.LENGTH_LONG).show() } } }
+        .button("앱 정보 열기", false, false) { appInfo(this) }.show()
 
     private fun ask(t: String, d: String, hint: String, v: String, done: (String) -> Unit) { val s = Sheet(this, t, d); val e = s.input(hint, v); s.button("저장", true) { done(e.text.toString()) }; s.show(); e.requestFocus() }
 

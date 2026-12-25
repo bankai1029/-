@@ -29,7 +29,7 @@ class ShortcutActivity : android.app.Activity() {
     override fun onCreate(b: android.os.Bundle?) {
         super.onCreate(b)
         when (intent.action) {
-            "com.bankai.claudechan.CLAUDE" -> Launch.claude(this)
+            MainActivity.CLAUDE -> { val f = FloatService.inst; if (!Prefs(this).kiss) Launch.claude(this) else if (f != null) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ f.kiss { Launch.claude(f) } }, 350) else startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.CLAUDE)) }
             FLOAT -> if (!FloatService.toggle(this)) startActivity(Intent(this, MainActivity::class.java).setAction(FLOAT))
             FloatService.ASK -> if (FloatService.running) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ FloatService.inst?.openInput() }, 350) else startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.TALK))
         }

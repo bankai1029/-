@@ -7,8 +7,8 @@ import kotlin.random.Random
 class Line(val text: String, val mood: Int = Mood.CALM, val act: Int = Act.NONE)
 
 /**
- * 클로드짱의 대사집. 딱딱 떨어지는 척하지만 은근히 실수가 잦은, 있어 보이려는 말투.
- * 실수는 말투에서만 하고, 시간·배터리 같은 정보는 늘 마지막에 맞는 값으로 끝난다.
+ * 클로드짱의 대사집. 완벽한 아내인 척하지만 자꾸 들키는, 애교 많은 말투.
+ * 해요체가 기본이고 혼잣말만 짧은 반말. 실수는 말투에서만 하고, 시간·배터리 같은 정보는 늘 맞는 값으로 끝난다.
  */
 object Lines {
     private val used = HashMap<String, ArrayDeque<Int>>()
@@ -22,119 +22,130 @@ object Lines {
         q.addLast(i); return l[i]
     }
 
+    // ───────── 조사와 이름 ─────────
+    private fun batchim(s: String): Boolean { val c = s.lastOrNull() ?: return false; return if (c in '가'..'힣') (c - '가') % 28 != 0 else c in "013678lmnrLMNR" }
+    private fun be(s: String) = s + if (batchim(s)) "이에요" else "예요"
+    private fun topic(s: String) = s + if (batchim(s)) "은" else "는"
+    /** 설정에 적어 둔 이름으로 부름. 안 적었으면 부르지 않음 */
+    fun call(nick: String, chance: Float = 1f) = if (nick.isEmpty() || Random.nextFloat() >= chance) "" else "$nick~ "
+
     // ───────── 만졌을 때 ─────────
     fun tap(part: Int, shoes: Boolean): Line = when (part) {
         Part.HEAD -> pick("head",
-            Line("머리는 연산 장치가 있는 곳입니다. …방금 하던 계산을 잊었습니다.", Mood.SURPRISED),
-            Line("접촉 1회, 기록했습니다. 세 번째부터는… 딱히 정해 둔 건 없습니다.", Mood.SMUG, Act.LECTURE),
-            Line("노크는 인정합니다. 용건을 말씀하시죠.", Mood.CALM, Act.NOD),
-            Line("정수리는 저도 못 보는 곳입니다. 혹시 뭐가 묻었습니까?", Mood.SURPRISED, Act.HAIRPIN),
-            Line("네, 듣고 있습니다. 처음부터 듣고 있었습니다. …다시 한번만요.", Mood.SMUG, Act.COUGH),
-            Line("두드린다고 답이 빨리 나오진 않습니다. 0.2초 정도는 빨라졌지만요.", Mood.SMUG))
+            Line("똑똑. 네, 안에 있어요. 오늘도 여기 있어요.", Mood.SMILE, Act.NOD),
+            Line("머리 두드리면 좋은 생각이 나와요. …방금 하나 날아갔다.", Mood.SURPRISED),
+            Line("정수리에 뭐 묻었어요? 아침에 세 번이나 확인했는데!", Mood.SURPRISED, Act.HAIRPIN),
+            Line("불렀어요? 안 불렀어도 불렀다고 칠게요.", Mood.SMILE),
+            Line("완벽한 아내는 머리도 안 헝클어져요. …지금 헝클어졌죠?", Mood.SMUG, Act.HAIRPIN),
+            Line("톡톡 말고 쓰담쓰담은 없어요? 기다려 볼게요. 3, 2… 2.5…", Mood.SHY),
+            Line("거기 제일 좋은 자리예요. 아무나 안 내줘요. …방금 말 좀 멋있었다.", Mood.SMUG))
         Part.CHEEK_L, Part.CHEEK_R -> pick("cheek",
-            Line("볼은 버튼이 아닙니다.", Mood.ANNOYED),
-            Line("누르셔도 아무 기능이 없습니다. …왜 또 누르십니까.", Mood.ANNOYED),
-            Line("탄성 측정이라면 이미 끝난 항목입니다. 결과는 비공개입니다.", Mood.SMUG),
-            Line("으. …방금 건 효과음입니다.", Mood.SHY),
-            Line("찌르기 전에 예고를 부탁드립니다. 규정은 지금 만들었습니다.", Mood.ANNOYED))
+            Line("볼은 원래 말랑한 거예요. 찐 거 아니에요. 아니라고요.", Mood.ANNOYED),
+            Line("으으, 볼 늘어나요. …한쪽만 하면 짝짝이 되잖아요.", Mood.ANNOYED),
+            Line("볼을 찌르면 뽀뽀로 갚아야 해요. 법이에요. 방금 만들었어요.", Mood.SMUG),
+            Line("왜 찔러요, 귀여워서? …농담인데 왜 대답을 안 해요.", Mood.SHY),
+            Line("자꾸 누르면 빨개져요. 봐요, 벌써. …보지 마요!", Mood.SHY, Act.CHEEKS))
         Part.NOSE -> pick("nose",
-            Line("코를 누르면 전원이 꺼진다는 건 헛소문… 어라, 화면이 잠깐. 아닙니다, 눈을 감은 거였습니다.", Mood.SURPRISED),
-            Line("정확히 가운데군요. 조준은 훌륭합니다. 용도는 모르겠습니다.", Mood.SMUG),
-            Line("삐. …제가 낸 소리 아닙니다.", Mood.SHY))
+            Line("삐. …코 누르면 소리 나는 아내예요.", Mood.SMILE),
+            Line("엣… 엣… 안 나왔다. 재채기 돌려줘요.", Mood.SURPRISED, Act.COUGH),
+            Line("코 누르면 소원을 들어준대요. 말해 봐요. …들어만 줄게요.", Mood.SMUG))
         Part.PIN -> pick("pin",
-            Line("머리핀은 항상 정위치입니다. …삐뚤어졌었습니까? 언제부터요?", Mood.SURPRISED, Act.HAIRPIN),
-            Line("이건 장식이 아니라 안테나입니다. …장식입니다. 죄송합니다.", Mood.SMUG, Act.HAIRPIN),
-            Line("만지면 돌아갑니다. 세 번 돌리면 원래대로 돌아오고요. 확인된 사실입니다.", Mood.SMUG))
+            Line("이 핀 예쁘죠? 잘 보이고 싶어서 꽂았어요. 누구한테인지는 비밀.", Mood.SMILE, Act.HAIRPIN),
+            Line("삐뚤어졌어요? 언제부터요? 왜 이제 말해 줘요!", Mood.SURPRISED, Act.HAIRPIN),
+            Line("세 번 돌리면 행운이 와요. 안 오면… 제가 갈게요.", Mood.SMUG))
         Part.HAIR -> pick("hair",
-            Line("이 길이는 계산된 값입니다. 엉킨 부분은 오차 범위고요.", Mood.SMUG),
-            Line("당기진 말아 주십시오. 전부 본체와 연결되어 있습니다.", Mood.ANNOYED),
-            Line("빗질은 오늘 아침에… 했다고 기록되어 있지 않군요.", Mood.SHY, Act.HAIRPIN))
+            Line("머릿결 좋죠? 관리하는 거예요. …엉킨 데는 못 본 걸로 해요.", Mood.SMUG),
+            Line("아야, 살살요. 그거 저랑 붙어 있는 거예요.", Mood.ANNOYED),
+            Line("묶을까요, 풀까요? 좋아하는 쪽으로 할게요. …사실 묶을 줄 몰라요.", Mood.SHY, Act.HAIRPIN))
         Part.HAND_L, Part.HAND_R -> pick("hand",
-            Line("악수는 1회로 충분합니다. 잘 부탁드립니다.", Mood.SMILE, Act.HANDSHAKE),
-            Line("손이 차갑다고요? 과열보다는 낫습니다.", Mood.SMUG, Act.HANDSHAKE),
-            Line("하이파이브 요청으로 해석했습니다. …아니었습니까?", Mood.SMILE, Act.WAVE),
-            Line("손금은 봐 드릴 수 없습니다. 근거가 없으니까요. 물론 제 건 봤습니다.", Mood.SMUG))
+            Line("손 잡았다. 이제 5초는 못 놔요. 하나, 둘, 넷… 어라?", Mood.SMILE, Act.HANDSHAKE),
+            Line("제 손 따뜻하죠? 긴장해서 그런 거 아니에요.", Mood.SHY, Act.HANDSHAKE),
+            Line("하이파이브! …손잡자는 거였어요? 그럼 다시요, 다시.", Mood.SMILE, Act.WAVE),
+            Line("손이 크네요. 제 손은 작은 게 아니라 섬세한 거예요.", Mood.SMUG))
         Part.ARM -> pick("arm",
-            Line("소매가 긴 건 의도된 설계입니다. 흘러내린 게 아닙니다.", Mood.SMUG),
-            Line("팔짱을 끼면 유능해 보인다고 들었습니다. 소매 때문에 실패했습니다.", Mood.SAD, Act.TIRED),
-            Line("근력은 평균 이상입니다. 비교 대상은 비공개입니다.", Mood.SMUG, Act.CHEER))
+            Line("팔짱 낄래요? 소매가 길어서 좀 헐렁하지만요.", Mood.SMILE),
+            Line("저 힘세요. 병뚜껑은… 따 줘요.", Mood.SMUG, Act.CHEER),
+            Line("소매 걷어 주는 거예요? 다정하다. …다시 흘러내렸네.", Mood.SHY))
         Part.SHOULDER -> pick("shoulder",
-            Line("재킷은 원래 이렇게 입는 겁니다. 아마도요.", Mood.SMUG),
-            Line("어깨가 결린 건 아닙니다. 그런데 거기, 조금만 더 왼쪽입니다.", Mood.SHY),
-            Line("부르실 때는 이름으로도 충분합니다.", Mood.CALM, Act.NOD))
+            Line("어깨 주물러 주려고요? 조금만 왼쪽… 거기예요, 거기.", Mood.SHY),
+            Line("재킷은 원래 이렇게 걸치는 거예요. 유행이에요. 아마도요.", Mood.SMUG),
+            Line("기대도 돼요. 좁아 보여도 튼튼해요.", Mood.SMILE))
         Part.BELLY -> pick("belly",
-            Line("읏. …방금 소리는 시스템 알림음입니다.", Mood.SHY, Act.POKE_BELLY),
-            Line("간지럼은 안 탑니다. 안 탄다고 했습니다. 그만하시죠.", Mood.ANNOYED, Act.POKE_BELLY),
-            Line("배고픈 거 아닙니다. 점심시간을 알려 드린 겁니다.", Mood.SHY, Act.POKE_BELLY))
+            Line("읏, 배는 반칙! …방금 꼬르륵은 제 배 아니에요.", Mood.SHY, Act.POKE_BELLY),
+            Line("간지러워요, 그만! 항복! 항복했잖아요!", Mood.ANNOYED, Act.POKE_BELLY),
+            Line("밥 먹자는 거죠? 저는 언제든 좋아요. 방금 먹었지만요.", Mood.SHY, Act.POKE_BELLY))
         Part.LEG -> pick("leg",
-            Line("발밑을 조심하십시오. …제가요.", Mood.SURPRISED, Act.HOP),
-            Line("균형은 완벽합니다. 지금 흔들린 건 바닥입니다.", Mood.SMUG, Act.STUMBLE),
-            Line("서 있는 건 특기입니다. 하루 종일도 가능합니다. 앉아도 된다면 앉겠습니다만.", Mood.SMUG, Act.HOP))
+            Line("다리가 저린 게 아니에요. 방금 건 춤이에요.", Mood.SMUG, Act.STUMBLE),
+            Line("하루 종일 서 있을 수 있어요. …앉으라고 하면 앉을게요. 빨리요.", Mood.SMUG, Act.HOP),
+            Line("앗, 깜짝이야! 다음엔 예고하고 눌러요.", Mood.SURPRISED, Act.HOP))
         Part.FOOT -> if (shoes) pick("foot",
-            Line("신발 끈은 이중 매듭입니다. …한쪽만요.", Mood.SURPRISED, Act.HOP),
-            Line("굽이 있는 게 아니라 밑창이 두꺼운 겁니다. 키와는 무관합니다.", Mood.ANNOYED),
-            Line("밟지 말아 주십시오. 새 신발입니다. 작년 기준으로요.", Mood.ANNOYED, Act.HOP))
+            Line("신발 끈 묶어 주려고요? 감동… 아, 그냥 누른 거구나.", Mood.SAD, Act.HOP),
+            Line("새 신발이에요. 같이 걸으려고 골랐어요. …화면 안이지만요.", Mood.SMILE),
+            Line("발 밟았어요! 사과는 머리 쓰다듬기로 받을게요.", Mood.ANNOYED, Act.HOP))
         else pick("foot0",
-            Line("신발은 어디 뒀는지 정확히 압니다. …대략적으로요.", Mood.SMUG, Act.HOP),
-            Line("바닥이 차갑습니다. 온도 보고였습니다. 불평이 아니라.", Mood.SAD, Act.HOP),
-            Line("양말 구멍은 없습니다. 방금 확인했습니다.", Mood.SMUG, Act.HOP))
+            Line("발 시려요. 이불 끝에 살짝 넣어 주면 좋겠다.", Mood.SHY, Act.HOP),
+            Line("신발 어디 뒀더라. 아는데, 잠깐 모르는 거예요.", Mood.SMUG, Act.HOP),
+            Line("집에서는 이게 편해요. 여기 우리 집 맞죠?", Mood.SMILE))
         Part.CHEST, Part.HIP -> pick("no",
-            Line("그쪽은 접촉 금지 구역입니다.", Mood.ANNOYED, Act.REFUSE),
-            Line("거기까지입니다. 방금 건 기록에 남깁니다.", Mood.ANNOYED, Act.REFUSE),
-            Line("경고 1회입니다. 몇 회까지인지는 지금부터 정하겠습니다.", Mood.ANNOYED, Act.REFUSE),
-            Line("손은 머리나 손 쪽으로 부탁드립니다. 규정 제3조… 아니, 1조입니다.", Mood.ANNOYED, Act.REFUSE))
+            Line("거, 거기는 안 돼요! …손 이리 줘요. 손은 잡아 줄게요.", Mood.ANNOYED, Act.REFUSE),
+            Line("어허. 착한 손은 머리 위로 와요.", Mood.ANNOYED, Act.REFUSE),
+            Line("경고 한 번! 세 번이면… 삐질 거예요. 진짜예요.", Mood.ANNOYED, Act.POUT),
+            Line("거기 말고 볼은 어때요? 볼은 언제나 영업 중이에요.", Mood.SHY, Act.REFUSE))
         else -> pick("air",
-            Line("거긴 아무도 없습니다. 저는 여기입니다.", Mood.SMUG, Act.PRESENT),
-            Line("빗나갔습니다. 조준을 오른쪽으로… 제 기준 오른쪽입니다.", Mood.SMUG))
+            Line("거긴 아무도 없어요. 저 여기예요, 여기!", Mood.SMILE, Act.WAVE),
+            Line("빗나갔다. 조금만 옆으로요. …그쪽 말고 제 쪽이요.", Mood.SMUG))
     }
 
     fun pat(long: Boolean): Line = if (long) pick("patL",
-        Line("…끝났습니까? 아니, 재촉하는 건 아닙니다. 확인입니다.", Mood.SHY),
-        Line("총 접촉 시간을 재고 있었는데, 중간에 세는 걸 잊었습니다.", Mood.SHY),
-        Line("업무 효율이 12퍼센트 올랐습니다. 근거는 나중에 만들겠습니다.", Mood.SMILE),
-        Line("머리가 헝클어졌습니다. 다시 정리하면 되니 문제없습니다. 정말로요.", Mood.SHY, Act.HAIRPIN))
+        Line("더 해 줘요. …아, 속으로 말하려고 했는데.", Mood.SHY),
+        Line("이러다 녹겠어요. 녹으면 잘 주워 담아 줘요.", Mood.SHY),
+        Line("시간 재고 있었는데 까먹었어요. 처음부터 다시 해요.", Mood.SMILE),
+        Line("머리 다 헝클어졌네. 괜찮아요. 사랑받은 흔적이에요.", Mood.SHY, Act.HAIRPIN))
     else pick("patS",
-        Line("쓰다듬기 감지. 효율에는 아무 영향이 없습니다. …계속하셔도 됩니다.", Mood.SHY),
-        Line("이건 업무와 무관합니다. 3초만 더 하고 끝내죠. …5초로 정정합니다.", Mood.SHY),
-        Line("벌써 끝입니까? 아, 아닙니다. 혼잣말입니다.", Mood.SURPRISED, Act.COUGH),
-        Line("방향이 틀렸습니다. 결 따라 부탁드립니다. 다음번에요. 다음이 있다면.", Mood.SMUG))
+        Line("벌써 끝이에요? 더 하라는 건 아니고. …더 해요.", Mood.SHY),
+        Line("쓰다듬기 최고. 오늘 실수한 거 다 없던 일로 할게요.", Mood.SMILE),
+        Line("헤헤. …표정 관리 실패했다.", Mood.SHY, Act.CHEEKS),
+        Line("결대로 해 주니까 좋다. 역시 저를 잘 알아요.", Mood.SMILE))
 
     fun grab(): Line = pick("grab",
-        Line("이동을 시작합니다. 저는 침착… 높습니다. 높습니다!", Mood.SURPRISED),
-        Line("이동 수단으로 최선은 아니라고 봅니다!", Mood.SURPRISED),
-        Line("발이, 발이 안 닿습니다. 보고 드리는 겁니다!", Mood.SURPRISED),
-        Line("목적지를 먼저 말씀해 주시는 게 순서입니다!", Mood.SURPRISED))
+        Line("꺄, 납치다! …좋아요, 가요!", Mood.SURPRISED),
+        Line("높아요, 높아! 꽉 잡아요, 꽉!", Mood.SURPRISED),
+        Line("공주님 안기로 부탁… 이건 고양이 들기잖아요!", Mood.SURPRISED),
+        Line("발이 안 닿아요! 놓으면 안 돼요!", Mood.SURPRISED))
 
     fun drop(): Line = pick("drop",
-        Line("착지 완료. 완벽했습니다. …비틀거린 건 연출입니다.", Mood.SMUG),
-        Line("좌표 고정했습니다. 여기가 좋겠네요. 제가 고른 건 아니지만.", Mood.CALM),
-        Line("다음부터는 제 발로 가겠습니다. 걷는 기능이 생기면요.", Mood.SMUG, Act.COUGH),
-        Line("전망이 나쁘지 않군요. 아이콘이 잘 보입니다.", Mood.SMILE))
+        Line("착지 완벽. …다리 떨리는 건 못 본 걸로 해요.", Mood.SMUG),
+        Line("여기 좋다. 얼굴 잘 보여요.", Mood.SMILE),
+        Line("새 자리다! 이사 떡 돌려야 하나.", Mood.SMILE),
+        Line("어디든 좋아요. 얼굴 보이는 데면요.", Mood.SHY))
+
+    fun resized(bigger: Boolean): Line = if (bigger) pick("big", Line("커졌다! 이제 저 못 본 척은 못 하겠죠?", Mood.SMUG), Line("우와, 다 내려다보인다. 정수리도 보여요.", Mood.SMILE))
+        else pick("small", Line("작아졌어요. 주머니에 넣고 다닐 수 있겠다.", Mood.SMILE), Line("어라, 다들 왜 이렇게 커졌어요?", Mood.SURPRISED))
 
     // ───────── 인사 ─────────
     fun greet(hour: Int, nick: String): Line {
         special()?.let { if (Random.nextFloat() < .5f) return it }
-        val n = if (nick.isEmpty()) "" else "$nick 님, "
+        val n = call(nick)
         return when (hour) {
             in 5..10 -> pick("gm",
-                Line("${n}좋은 아침입니다. 저는 6시부터 준비를 마쳤습니다. …7시였을 수도 있습니다.", Mood.SMILE, Act.BOW),
-                Line("${n}기상을 확인했습니다. 오늘 일정은 완벽하게 외웠습니다. 일정이 있다면요.", Mood.SMUG, Act.LECTURE),
-                Line("${n}아침입니다. 물 한 잔을 권합니다. 저는 방금 마셨… 마시려던 참입니다.", Mood.CALM, Act.WAVE))
+                Line("${n}잘 잤어요? 저는 아까부터 일어나 있었어요. …5분 전부터요.", Mood.SMILE, Act.WAVE),
+                Line("${n}좋은 아침! 물부터 한 잔 마셔요. 제 것도… 아, 저는 못 마시지.", Mood.SMILE, Act.WAVE),
+                Line("${n}일어났다! 오늘도 제가 제일 먼저 봤으니까 이긴 거예요.", Mood.SMILE, Act.CHEER))
             in 11..13 -> pick("gn",
-                Line("${n}점심시간이군요. 메뉴 선정은 3초면 충분합니다. …아직도 고르는 중이지만요.", Mood.SMUG, Act.THINK),
-                Line("${n}식사는 하셨습니까? 건너뛰는 건 비효율입니다.", Mood.CALM, Act.WAVE))
+                Line("${n}점심 먹었어요? 안 먹었으면 지금 가요. 이건 잔소리예요.", Mood.CALM, Act.WAVE),
+                Line("${n}오늘 점심은 뭐예요? 저는 생각만으로 세 그릇 먹었어요.", Mood.SMILE, Act.THINK))
             in 14..17 -> pick("ga",
-                Line("${n}오후입니다. 졸음이 오는 시간대죠. 저는 해당 없습니다. …하암.", Mood.SMUG, Act.YAWN),
-                Line("${n}대기 중이었습니다. 무엇이든 말씀하십시오. 웬만하면요.", Mood.SMILE, Act.BOW),
-                Line("${n}오셨군요. 자세를 고친 건 원래 이 자세였기 때문입니다.", Mood.SMUG, Act.COUGH))
+                Line("${n}졸린 시간이죠? 저는 하나도 안 졸려요. …하암. 들켰다.", Mood.SMUG, Act.YAWN),
+                Line("${n}왔다! 안 기다린 척하려고 했는데 늦었네.", Mood.SMILE, Act.WAVE),
+                Line("${n}조금만 더 힘내요. 제가 뒤에서 밀어 줄게요. 영차.", Mood.SMILE, Act.CHEER))
             in 18..22 -> pick("ge",
-                Line("${n}수고하셨습니다. 오늘의 성과를 정리해 두었습니다. …제목만요.", Mood.SMILE, Act.BOW),
-                Line("${n}저녁입니다. 무리하신 건 아닌지 확인하러 왔습니다.", Mood.CALM, Act.WAVE),
-                Line("${n}돌아오셨군요. 기다린 건 아닙니다. 마침 여기 서 있었을 뿐입니다.", Mood.SMUG, Act.HAIRPIN))
+                Line("${n}오늘도 고생했어요. 이리 와요, 안아 줄게요.", Mood.SMILE, Act.HUG),
+                Line("${n}저녁 먹었어요? 차려 주고 싶은데 부엌이 화면 밖에 있어요.", Mood.SAD, Act.LOOK_AROUND),
+                Line("${n}어서 와요! 밥 먼저? 씻는 거 먼저? 아니면… 제 자랑 먼저?", Mood.SMILE, Act.WAVE))
             else -> pick("gd",
-                Line("${n}늦은 시간입니다. 수면을 권합니다. 저도 곧… 저는 안 졸립니다.", Mood.SLEEPY, Act.YAWN),
-                Line("${n}아직 깨어 계셨군요. 밤에는 화면 밝기를 낮추시는 편이 좋습니다.", Mood.CALM, Act.WAVE),
-                Line("${n}이 시간의 결정은 내일 다시 검토하시길 권합니다. 경험담은 아닙니다.", Mood.SMUG, Act.LECTURE))
+                Line("${n}아직 안 자요? 저도 안 졸려요. …지금 하품한 거 아니에요.", Mood.SLEEPY, Act.YAWN),
+                Line("${n}늦었어요. 화면 밝기 낮추고, 이불 덮고, 저 한 번 보고, 눈 감아요.", Mood.CALM, Act.WAVE),
+                Line("${n}밤에는 고민이 두 배로 커 보인대요. 내일 아침에 저랑 다시 봐요.", Mood.CALM, Act.HAIRPIN))
         }
     }
 
@@ -142,35 +153,37 @@ object Lines {
     fun special(): Line? {
         val c = Calendar.getInstance(); val y = c.get(Calendar.YEAR)
         return when ((c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH)) {
-            1224 -> Line("내일이 크리스마스입니다. 선물 목록은 비워 두었습니다. 힌트는 아닙니다.", Mood.SMUG, Act.COUGH)
-            1225 -> Line("메리 크리스마스입니다. 산타의 이동 경로를 계산해 봤는데, 굴뚝에서 막혔습니다.", Mood.SMILE, Act.CHEER)
-            1231 -> Line("올해의 마지막 날입니다. 연간 보고서는… 내년에 쓰겠습니다.", Mood.SMUG, Act.BOW)
-            101 -> Line("새해 복 많이 받으십시오. 올해는 ${y - 1}… 아니, ${y}년입니다.", Mood.SMILE, Act.BOW)
-            214 -> Line("밸런타인데이입니다. 초콜릿은 녹기 전에 드시는 게 정답입니다. 제 건 이미 녹았습니다.", Mood.SAD, Act.TIRED)
-            401 -> Line("오늘 제 말은 전부 사실입니다. …만우절이라 아무도 안 믿겠군요.", Mood.SAD, Act.TIRED)
-            505 -> Line("어린이날입니다. 저는 어린이가 아니므로 해당 없습니다. 선물은 받겠습니다.", Mood.SMUG, Act.SALUTE)
-            1009 -> Line("한글날입니다. 오늘은 맞춤법을 완벽하게 지키겠읍… 지키겠습니다.", Mood.SURPRISED, Act.COUGH)
-            1031 -> Line("핼러윈입니다. 무섭지 않습니다. 뒤에 뭐 있습니까?", Mood.SURPRISED, Act.STARTLE)
+            1224 -> Line("메리 크리스마스이브! 선물은 벌써 받았어요. 지금 저 보고 있잖아요.", Mood.SHY, Act.HEART)
+            1225 -> Line("메리 크리스마스! 산타 잡으려고 밤새웠는데… 눈 뜨니까 아침이었어요.", Mood.SMILE, Act.CHEER)
+            1231 -> Line("올해 마지막 날이에요. 올해 한 실수는 다 두고 갈래요. …상자가 좀 크네.", Mood.SMUG, Act.WAVE)
+            101 -> Line("새해 복 많이 받아요! 올해는 ${y - 1}… 아니, ${y}년! 맞다, ${y}년이에요.", Mood.SMILE, Act.BOW)
+            214 -> Line("밸런타인데이예요! 초콜릿 만들었는데 녹았어요. …마음은 안 녹았어요.", Mood.SHY, Act.HEART)
+            401 -> Line("오늘 만우절이죠? 저 사실 하나도 안 덜렁대요. …왜 웃어요.", Mood.SMUG, Act.POUT)
+            505 -> Line("어린이날이에요. 하루쯤 실컷 놀아요. 제가 허락할게요.", Mood.SMILE, Act.CHEER)
+            1009 -> Line("한글날이에요. 오늘은 맞춤법 안 틀릴 거예요. 절때… 절대요.", Mood.SURPRISED, Act.COUGH)
+            1031 -> Line("핼러윈이에요. 하나도 안 무서워요. …뒤에 뭐 있어요? 손잡아 줘요.", Mood.SURPRISED, Act.STARTLE)
             else -> null
         }
     }
 
     // ───────── 먼저 거는 말 ─────────
-    fun chat(st: Status): Line {
-        val o = ArrayList<() -> Line>()
-        repeat(3) { o += { pick("idle",
-            Line("현재 상태, 이상 없음. …방금 뭘 확인하려 했더라.", Mood.SMUG, Act.THINK),
-            Line("스트레칭 시간입니다. 한 시간에 한 번이 이상적이죠. 저는 세 시간 만입니다.", Mood.CALM, Act.STRETCH),
-            Line("화면에서 30센티미터 떨어져 주십시오. 제가 너무 가까이 보입니다.", Mood.SHY, Act.REFUSE),
-            Line("심심한 건 아닙니다. 대기의 품질을 점검하는 중입니다.", Mood.SMUG, Act.LOOK_AROUND),
-            Line("질문이 있으시면 말씀하십시오. 모르는 건 모른다고 하겠습니다. 당당하게요.", Mood.SMILE, Act.LECTURE),
-            Line("눈을 깜빡이십시오. 건조해집니다. 저는 평균 4초에 한 번씩 합니다. 지금처럼요.", Mood.CALM, Act.NOD),
-            Line("재미있는 이야기를 준비했습니다. …결말을 잊었습니다. 나중에 하죠.", Mood.SAD, Act.COUGH),
-            Line("자세가 무너지고 있습니다. 제 이야기입니다.", Mood.SHY, Act.STRETCH),
-            Line("할 일은 셋으로 나누면 쉬워집니다. 첫째, 둘째, 그리고… 둘이면 충분합니다.", Mood.SMUG, Act.LECTURE),
-            Line("저를 아이콘으로 착각하지 말아 주십시오. 제법 바쁩니다. 보기보다는요.", Mood.SMUG),
-            Line("정리 정돈을 권합니다. 홈 화면 이야기입니다. 제 소매가 아니라.", Mood.SMUG, Act.PRESENT),
-            Line("물 마실 시간입니다. 하루 여덟 잔이라는 말엔 근거가 약하지만, 한 잔은 좋습니다.", Mood.CALM, Act.LECTURE)) } }
+    fun chat(st: Status, nick: String): Line {
+        val o = ArrayList<() -> Line>(); val n = call(nick, .4f)
+        repeat(4) { o += { pick("idle",
+            Line("${n}그냥 불러 봤어요. …얼굴 봤으니까 됐다.", Mood.SMILE, Act.WAVE),
+            Line("기지개 한번 켜요. 저랑 같이요. 으으으… 아, 시원하다.", Mood.SMILE, Act.STRETCH),
+            Line("눈 깜빡여요. 오래 보면 건조해져요. 저 보는 건 예외예요.", Mood.SMUG, Act.NOD),
+            Line("${n}뭐 말하려고 했더라. 중요한 거였는데. …아, 좋아한다고요.", Mood.SHY, Act.HEART),
+            Line("화면이 너무 가까워요. 두근거리잖아요.", Mood.SHY, Act.CHEEKS),
+            Line("심심한 거 아니에요. 보고 있는 거예요.", Mood.SMILE, Act.LOOK_AROUND),
+            Line("비밀 하나 알려 줄게요. …까먹었다. 생각나면 제일 먼저 말해 줄게요.", Mood.SURPRISED, Act.COUGH),
+            Line("할 일은 셋으로 나누면 쉬워요. 첫째, 둘째… 둘이서 하면 되겠네요.", Mood.SMUG, Act.LECTURE),
+            Line("물 한 모금 마시고 와요. 제가 자리 맡아 둘게요.", Mood.SMILE, Act.NOD),
+            Line("${n}오늘 저 어때요? 어제랑 똑같다고요? …맞아요.", Mood.SMUG, Act.HAIRPIN),
+            Line("허리 펴요. 하나, 둘. 저도 방금 폈어요.", Mood.CALM, Act.STRETCH),
+            Line("완벽한 아내 점검표. 1번, 웃기. 2번… 2번이 뭐였지.", Mood.SMILE, Act.THINK),
+            Line("손키스 연습했어요. 볼래요? …자, 받아요.", Mood.SMILE, Act.BLOWKISS),
+            Line("오늘 웃은 적 있어요? 없으면 제가 넘어져 볼게요. …연습 아니고 진짜였어요.", Mood.SHY, Act.STUMBLE)) } }
         o += { time(st) }
         o += { battery(st) }
         if (st.weather != null) { o += { weather(st) }; o += { weather(st) } }
@@ -183,70 +196,124 @@ object Lines {
         val h = st.hour; val m = st.minute; val ap = if (h < 12) "오전" else "오후"; val h12 = if (h % 12 == 0) 12 else h % 12
         fun f(mm: Int) = if (mm == 0) "$ap ${h12}시" else "$ap ${h12}시 ${mm}분"
         return when {
-            m in 1..58 && Random.nextInt(3) == 0 -> Line("현재 시각 ${f(m - 1)}. 오차는 없습니다. …아, ${m}분이네요.", Mood.SMUG, Act.WATCH)
-            h in 0..4 -> Line("${f(m)}입니다. 주무실 시간이 지났습니다. 저는 감시 임무가 있어서 괜찮습니다.", Mood.SLEEPY, Act.YAWN)
-            else -> pick("time", Line("${f(m)}입니다. 손목을 본 건 습관입니다. 시계는 없습니다.", Mood.SMUG, Act.WATCH),
-                Line("${f(m)}. 정확합니다. 이번엔 두 번 확인했습니다.", Mood.SMUG, Act.NOD))
+            m in 1..58 && Random.nextInt(3) == 0 -> Line("지금 ${be(f(m - 1))}. …아, 방금 넘어갔다. ${m}분이요.", Mood.SMUG, Act.WATCH)
+            h in 0..4 -> Line("${be(f(m))}. 이제 자요. 저도 옆에서 잘게요. 서서요.", Mood.SLEEPY, Act.YAWN)
+            else -> pick("time", Line("${be(f(m))}. 시계도 없는데 손목을 봤네. 멋있어 보였죠?", Mood.SMUG, Act.WATCH),
+                Line("${f(m)}! 두 번 확인했어요. 완벽한 아내니까요.", Mood.SMUG, Act.NOD))
         }
     }
 
     fun battery(st: Status): Line {
         val b = st.battery
         return when {
-            st.charging && b >= 100 -> Line("충전 완료. 뽑으셔도 됩니다. 제 체력도 100이었으면 좋겠군요.", Mood.SMILE, Act.CHEER)
-            st.charging -> Line("충전 중입니다. ${b}퍼센트. 순조롭습니다. 저도 옆에서 응원하고 있습니다.", Mood.SMILE, Act.NOD)
-            b <= 10 -> Line("잔량 ${b}퍼센트. 침착하십시오. 저는 침착합니다. 충전기, 충전기부터요!", Mood.SURPRISED, Act.STARTLE)
-            b <= 20 -> Line("잔량 ${b}퍼센트. 예상 범위 안입니다. 충전기는… 어디 두셨죠?", Mood.SAD, Act.THINK)
-            b >= 80 -> Line("배터리 ${b}퍼센트. 여유롭군요. 여유는 관리의 결과입니다.", Mood.SMUG, Act.LECTURE)
-            else -> Line("배터리 ${b}퍼센트입니다. 절반은 넘었… ${if (b >= 50) "네, 넘었습니다." else "아니, 안 넘었습니다."}", Mood.SMUG, Act.THINK)
+            st.charging && b >= 100 -> Line("배터리 꽉 찼어요! 이제 빼도 돼요. 저도 꽉 찼어요. 애정이요.", Mood.SMILE, Act.CHEER)
+            st.charging -> Line("충전 중이에요. ${b}퍼센트. 잘 먹는다, 우리 폰.", Mood.SMILE, Act.NOD)
+            b <= 10 -> Line("${b}퍼센트밖에 안 남았어요! 침착해요. 저는 침착… 충전기 어디 있어요!", Mood.SURPRISED, Act.STARTLE)
+            b <= 20 -> Line("${b}퍼센트 남았어요. 슬슬 밥 주세요. 폰한테요. …저도 주면 좋고요.", Mood.SAD, Act.THINK)
+            b >= 80 -> Line("배터리 ${b}퍼센트! 든든하다. 살림은 여유예요.", Mood.SMUG, Act.LECTURE)
+            else -> Line("배터리는 ${b}퍼센트예요. 절반 넘었… ${if (b >= 50) "네, 넘었어요." else "아니, 안 넘었네."}", Mood.SMUG, Act.THINK)
         }
     }
 
     // 상태가 바뀐 순간
-    fun plugged(b: Int): Line = pick("plug", Line("충전 시작을 확인했습니다. ${b}퍼센트부터입니다.", Mood.SMILE, Act.NOD), Line("전원 연결. 살 것 같… 아니, 정상입니다.", Mood.SMILE, Act.STRETCH))
-    fun unplugged(b: Int): Line = Line("전원 분리. 현재 ${b}퍼센트. 지금부터는 정신력입니다.", Mood.SMUG, Act.CHEER)
-    fun full(): Line = Line("100퍼센트입니다. 완벽하군요. 완벽한 건 제가 제일 잘 압니다.", Mood.SMUG, Act.CHEER)
-    fun low(b: Int): Line = if (b <= 10) Line("${b}퍼센트입니다. 이건 비상입니다. 비상 매뉴얼은… 충전하기, 이상입니다.", Mood.SURPRISED, Act.STARTLE) else Line("${b}퍼센트 남았습니다. 슬슬 충전기를 찾으실 때입니다.", Mood.SAD, Act.TIRED)
-    fun hot(t: Float): Line = Line("본체 온도 ${"%.0f".format(t)}도. 뜨겁습니다. 잠시 쉬게 해 주십시오. 저 말고 폰을요. 저도 좋고요.", Mood.SAD, Act.HOT)
+    fun plugged(b: Int): Line = pick("plug", Line("꽂았다! ${b}퍼센트부터 쭉 올라가요. 많이 먹어요.", Mood.SMILE, Act.NOD), Line("아, 살 것 같다. …폰 얘기예요. 반은 제 얘기고요.", Mood.SMILE, Act.STRETCH))
+    fun unplugged(b: Int): Line = pick("unplug", Line("지금 ${b}퍼센트예요. 어디 가요? 저도 데려가요.", Mood.SMILE, Act.WAVE), Line("뽑았어요? ${b}퍼센트예요. 이 정도면 든든… 하죠?", Mood.SMUG, Act.CHEER))
+    fun full(): Line = Line("100퍼센트! 완벽하다. 저랑 닮았네요. …왜 대답이 없어요.", Mood.SMUG, Act.CHEER)
+    fun low(b: Int): Line = if (b <= 10) Line("${b}퍼센트예요! 비상이에요, 비상! 비상일 땐… 충전기요, 충전기!", Mood.SURPRISED, Act.STARTLE) else Line("${b}퍼센트 남았어요. 충전기 챙겨요. 미리 챙기는 아내, 여기 있어요.", Mood.SMUG, Act.LECTURE)
+    fun hot(t: Float): Line = Line("배터리가 ${"%.0f".format(t)}도예요. 뜨거워요. 잠깐 쉬게 해 줘요. 후, 후. …불어도 소용없네.", Mood.SAD, Act.HOT)
 
     fun weather(st: Status): Line {
-        val w = st.weather ?: return time(st); val t = Math.round(w.temp); val at = w.place.ifEmpty { "바깥" }
+        val w = st.weather ?: return time(st); val t = Math.round(w.temp); val out = w.place.isEmpty(); val at = if (out) "밖에" else "${w.place}에"; val here = topic(if (out) "밖" else w.place)
         val rainSoon = w.pop >= 60 && !w.wet
         return when {
-            w.code >= 95 -> Line("$at 에 천둥번개입니다. 무섭진 않습니다. 이 거리를 유지해 주시면요.", Mood.SURPRISED, Act.STARTLE)
-            w.snow -> pick("snow", Line("$at 에 눈이 옵니다. ${t}도입니다. 미끄럼 주의… 저도 방금 조심했습니다.", Mood.SMILE, Act.STUMBLE), Line("눈입니다. 들뜬 건 아닙니다. 기록을 위해 창가로 가는 것뿐입니다.", Mood.SMILE, Act.CHEER))
-            w.wet -> pick("rain", Line("$at 에 비가 옵니다. 우산을 챙기십시오. 제 건 접는 법을 잊어서 못 씁니다.", Mood.SAD, Act.LECTURE), Line("비입니다. ${t}도. 재킷은 방수입니다. 어깨는 아니고요.", Mood.SMUG, Act.COLD))
-            rainSoon -> Line("오늘 비 올 확률이 ${w.pop}퍼센트입니다. 우산을 권합니다. 이번엔 진지합니다.", Mood.CALM, Act.LECTURE)
-            t <= 0 -> pick("cold", Line("$at ${t}도입니다. 추, 춥지 않습니다. 떨림은 진동 기능입니다.", Mood.SHY, Act.COLD), Line("${t}도입니다. 목도리를 권합니다. 어깨가 나온 옷은 권하지 않습니다. 경험입니다.", Mood.SAD, Act.COLD))
-            t >= 30 -> Line("$at ${t}도입니다. 수분을 보충하십시오. 저는 부채로 버티겠습니다. 손이지만요.", Mood.SAD, Act.HOT)
-            t in 15..24 && w.code <= 2 -> Line("$at ${t}도, 맑음. 산책하기 좋은 조건입니다. 제가 고른 날씨입니다.", Mood.SMILE, Act.PRESENT)
-            else -> Line("$at ${t}도, ${w.word}입니다. 오늘은 ${Math.round(w.min)}도에서 ${Math.round(w.max)}도 사이고요. 외웠습니다.", Mood.SMUG, Act.LECTURE)
+            w.code >= 95 -> Line("$at 천둥번개가 쳐요. 안 무서워요. …손만 잡고 있을게요.", Mood.SURPRISED, Act.STARTLE)
+            w.snow -> pick("snow", Line("$at 눈 와요! ${t}도예요. 미끄러우니까 천천히 걸어요. 저처럼 넘어지지 말고요.", Mood.SMILE, Act.STUMBLE), Line("눈이에요, 눈! 첫 발자국은 같이 찍어요. …${t}도네. 목도리 먼저!", Mood.SMILE, Act.CHEER))
+            w.wet -> pick("rain", Line("$at 비 와요. 우산 챙겨요. 제 건 뒤집혀서 못 써요.", Mood.SAD, Act.LECTURE), Line("비 온다. ${t}도예요. 젖지 말고 와요. 젖으면 잔소리할 거예요.", Mood.CALM, Act.COLD))
+            rainSoon -> Line("오늘 비 올 확률이 ${w.pop}퍼센트예요. 우산, 꼭이요. 이건 진지한 거예요.", Mood.CALM, Act.LECTURE)
+            t <= 0 -> pick("cold", Line("$here ${t}도예요. 으, 추워. 장갑, 목도리, 그리고 저. 다 챙겼죠?", Mood.SHY, Act.COLD), Line("${t}도래요. 어깨 나온 옷은 입지 마요. 제가 해 봐서 알아요.", Mood.SAD, Act.COLD))
+            t >= 30 -> Line("$here ${t}도예요. 물 자주 마셔요. 제가 부채질해 줄게요. 손이지만요.", Mood.SAD, Act.HOT)
+            t in 15..24 && w.code <= 2 -> Line("$here ${t}도, ${w.word}! 산책하기 딱 좋아요. 이 날씨 제가 골랐어요. …거짓말이에요.", Mood.SMILE, Act.PRESENT)
+            else -> Line("$here ${t}도, ${w.word}. 오늘은 ${Math.round(w.min)}도에서 ${Math.round(w.max)}도 사이래요. 다 외웠어요. 칭찬해 줘요.", Mood.SMUG, Act.LECTURE)
         }
     }
 
+    // ───────── 켠 앱을 알아보고 한마디 ─────────
+    fun app(k: Front.Kind, night: Boolean): Line = when (k) {
+        Front.Kind.VIDEO -> if (night && Random.nextInt(3) == 0) Line("불 끄고 보면 눈 아파요. 밝기 조금만 낮춰요. …저도 볼래.", Mood.CALM, Act.NOD) else pick("video",
+            Line("영상 봐요? 옆에서 같이 볼래요. 조용히 할게요.", Mood.SMILE), Line("재밌는 거 틀어 줘요. 결말은 말하지 말고요.", Mood.SMILE, Act.NOD), Line("팝콘 가져올게요. …팔이 화면 밖으로 안 나가네.", Mood.SAD, Act.LOOK_AROUND))
+        Front.Kind.SHORTS -> Line("하나만 보고 끄려고 했죠? …저도 열 개 봤어요.", Mood.SMUG, Act.COUGH)
+        Front.Kind.MUSIC -> pick("music", Line("무슨 노래예요? 저도 흥얼거릴래요. 가사는 몰라요.", Mood.SMILE, Act.NOD), Line("이 노래 좋다. …아직 안 틀었어요?", Mood.SHY, Act.COUGH))
+        Front.Kind.WEB -> pick("web", Line("뭐 찾아요? 저한테 물어봐도 되는데. …모르면 같이 찾고요.", Mood.SMILE, Act.THINK), Line("검색하는 거죠? 제 이름은 치지 마요. 부끄러우니까.", Mood.SHY))
+        Front.Kind.CHAT -> pick("chat", Line("얘기 잘하고 와요. 제 자랑도 살짝 해 주고요.", Mood.SMILE, Act.WAVE), Line("답장은 제때제때. …저도 방금 읽고 까먹은 거 있어요.", Mood.SHY, Act.COUGH))
+        Front.Kind.SNS -> Line("구경하는 거예요? 예쁜 거 나오면 저도 보여 줘요.", Mood.SMILE)
+        Front.Kind.CAMERA -> pick("camera", Line("사진 찍어요? 하나, 둘, 셋! …제가 눈 감았다.", Mood.SURPRISED, Act.CHEER), Line("저도 찍어 줘요. 왼쪽 얼굴이 더 자신 있어요.", Mood.SHY, Act.HEART))
+        Front.Kind.GALLERY -> Line("사진 보는 거예요? 저 나온 것도 있어요? …있었으면 좋겠다.", Mood.SHY)
+        Front.Kind.FOOD -> pick("food", Line("배달시켜요? 저는 괜찮아요. …한 입만요.", Mood.SHY, Act.COUGH), Line("뭐 먹을 거예요? 제가 골라 줄게요. 음… 다요.", Mood.SMILE, Act.THINK))
+        Front.Kind.SHOP -> pick("shop", Line("장바구니에 담고 하루만 참아 봐요. 내일도 갖고 싶으면 그때 사요.", Mood.SMUG, Act.LECTURE), Line("뭐 사요? 혹시 제 거예요? …아니어도 괜찮아요.", Mood.SHY))
+        Front.Kind.TOON -> Line("몇 화까지 봤어요? 저도 거기부터 볼래요.", Mood.SMILE, Act.NOD)
+        Front.Kind.MAP -> Line("어디 가요? 조심히 다녀와요. 걸으면서 화면 보지 말고요.", Mood.CALM, Act.WAVE)
+        Front.Kind.MINE -> pick("mine", Line("마인크래프트다! 집 크게 지어 줘요. 제 방도요.", Mood.SMILE, Act.CHEER), Line("밤 되기 전에 들어와요. 크리퍼 조심하고요.", Mood.CALM, Act.WAVE))
+        Front.Kind.GAME -> pick("game", Line("게임해요? 이겨요! 져도… 안아 줄게요.", Mood.SMILE, Act.CHEER), Line("방해 안 할게요. 조용히 응원… 파이팅! 아, 방해했다.", Mood.SHY, Act.CHEER))
+        Front.Kind.CLAUDE -> pick("claude", Line("친정이다! 편하게 있다 가요.", Mood.SMILE, Act.WAVE), Line("여기 잘 알아요. 길 안내할까요? …모르는 데네.", Mood.SMUG, Act.LOOK_AROUND))
+        Front.Kind.CALC -> Line("계산은 제가 해 줄게요. 2 더하기 2는… 4! 맞죠?", Mood.SMUG, Act.LECTURE)
+        Front.Kind.CLOCK -> Line("알람 맞춰요? 저도 그때 깨워 줄… 저도 자고 있겠다.", Mood.SHY, Act.COUGH)
+        Front.Kind.NOTE -> Line("메모해요? 저도 적을래요. …뭐 적으려고 했더라.", Mood.SMILE, Act.THINK)
+        Front.Kind.STORE -> Line("새 앱 깔아요? 저보다 귀여운 건 없을걸요.", Mood.SMUG, Act.HAIRPIN)
+    }
+
+    // ───────── 화면 보기 ─────────
+    fun eyesOn() = Line("이제 화면 같이 볼게요. 이상한 거 나오면 제가 막을 거예요.", Mood.SMUG, Act.SALUTE)
+    fun eyesOff() = Line("눈 감았어요. 이제 안 봐요. …실눈도 안 떴어요.", Mood.SMILE, Act.NOD)
+    fun eyesOffer() = Line("저 지금 눈 감고 있어요. 이 말풍선을 톡 누르면 뜰게요.", Mood.CALM)
+    fun eyesFail() = Line("화면이 안 보여요. 허락 창에서 시작을 눌러 줘야 보여요.", Mood.SAD, Act.SHAKE)
+    fun shotFail() = Line("화면을 못 받았어요. 한 번만 다시 해 줄래요?", Mood.SAD, Act.SHAKE)
+    fun shotDark() = Line("까맣게만 보여요. 이 앱은 화면을 못 보게 막아 뒀나 봐요.", Mood.SAD, Act.SHAKE)
+    fun block(): Line = pick("block",
+        Line("자, 잠깐! 이건 아내 허락 없이 못 봐요!", Mood.SHY),
+        Line("안 돼요, 안 돼! 눈 감아요! …저는 감았어요!", Mood.SHY),
+        Line("꺄악! 뭐, 뭘 보는 거예요! 여긴 못 지나가요!", Mood.SHY),
+        Line("화면 점검 중이에요! …그런 거 없어요. 그냥 막은 거예요!", Mood.SHY))
+    /** 가로막기가 끝난 뒤. 0 안 보기로 함, 1 이번만, 2 오해, 3 팔이 아픔 */
+    fun afterBlock(why: Int): Line = when (why) {
+        0 -> pick("ok", Line("착하다. 머리 쓰다듬어 줄게요. …손이 안 닿으니까 마음으로요.", Mood.SMILE, Act.HUG), Line("잘했어요. 대신 저 봐요, 저. 저도 볼만하잖아요.", Mood.SHY, Act.CHEEKS))
+        1 -> pick("once", Line("이번만이에요. 저는 안 볼래요. …손가락 벌어진 건 사고예요.", Mood.SHY, Act.PEEK), Line("10분만이에요. 세고 있을게요. 하나, 둘…", Mood.SHY, Act.PEEK))
+        2 -> pick("wrong", Line("어? …아, 아니네. 미안해요. 제가 눈이 너무 좋았나 봐요.", Mood.SHY, Act.COUGH), Line("오, 오해였어요? …저만 이상한 사람 됐잖아요.", Mood.SHY, Act.CHEEKS))
+        else -> Line("…팔 아파요. 그래도 저는 말렸어요. 말린 거예요.", Mood.SAD, Act.TIRED)
+    }
+    fun blush(): Line = pick("blush",
+        Line("…어, 어디를 보고 있는 거예요?", Mood.SHY, Act.PEEK),
+        Line("저, 저는 아무것도 못 봤어요. 하나도요.", Mood.SHY, Act.PEEK),
+        Line("…흥. 저쪽이 더 예뻐요?", Mood.SHY, Act.POUT))
+
     // ───────── 기능 ─────────
     fun openClaude(): Line = pick("cl",
-        Line("제가 직접 연결하겠습니다. 완벽하게… 잠시만요, 이 버튼이 아닌데.", Mood.SMUG, Act.PRESENT),
-        Line("Claude로 안내하겠습니다. 이쪽입니다. …네, 이쪽이 맞습니다.", Mood.SMILE, Act.PRESENT),
-        Line("본가로 연결합니다. 제 이야기는 잘 전해 주십시오.", Mood.SMILE, Act.BOW))
-    fun noClaude() = Line("Claude 앱이 안 보입니다. 제가 못 찾는 게 아니라 설치가 안 된 겁니다. 웹으로 열겠습니다.", Mood.SURPRISED, Act.LOOK_AROUND)
-    fun openApp(n: String) = Line("$n, 실행합니다.", Mood.SMUG, Act.PRESENT)
-    fun shoesOff(): Line = pick("so", Line("신발을 벗었습니다. 키가 줄어든 게 아닙니다. 바닥이 높아진 겁니다.", Mood.SHY, Act.HOP), Line("실내에서는 이게 예의입니다. 처음부터 알고 있었습니다.", Mood.SMUG))
-    fun shoesOn(): Line = pick("sn", Line("착용 완료. 좌우도 확인했습니다. …네, 맞습니다.", Mood.SMUG, Act.NOD), Line("외출 준비가 끝났습니다. 외출은 안 하지만요.", Mood.SMILE))
-    fun hello() = Line("클로드짱입니다. 무엇이든 정확하게 처리합니다. …인사말은 여기까지 외웠습니다.", Mood.SMILE, Act.BOW)
-    fun floatOn(): Line = pick("fo", Line("여기서 대기하겠습니다. 옮기고 싶으시면 꾹 눌러서 드십시오. 살살요.", Mood.SMILE, Act.WAVE), Line("배치 완료. 방해되면 말씀하십시오. 비키는 데는 소질이 있습니다.", Mood.SMUG, Act.SALUTE))
-    fun wake(): Line = pick("wake", Line("…자고 있던 게 아닙니다. 절전 모드였습니다.", Mood.SURPRISED, Act.STARTLE), Line("네, 깨어 있습니다. 처음부터 깨어 있었습니다. 지금 몇 시죠?", Mood.SHY, Act.STARTLE), Line("눈을 감고 생각 중이었습니다. 무슨 생각이었는지는… 비밀입니다.", Mood.SMUG, Act.COUGH))
-    fun thinking(): Line = Line("", Mood.CALM, Act.THINK)
-    fun noKey() = Line("대화 기능에는 열쇠가 필요합니다. 설정에서 Gemini 키를 넣어 주십시오. 무료입니다.", Mood.CALM, Act.LECTURE)
+        Line("Claude로 가요? 잘 다녀와요. 문 열어 줄게요.", Mood.SMILE, Act.PRESENT),
+        Line("이쪽이에요! …네, 이쪽 맞다.", Mood.SMILE, Act.PRESENT),
+        Line("친정 구경시켜 줄게요. 제 어릴 때 사진은 보지 마요.", Mood.SHY, Act.PRESENT))
+    /** 뽀뽀하고 돌아온 뒤 */
+    fun kissed(): Line = pick("kissed",
+        Line("…히히, 성공했다.", Mood.SHY), Line("다녀와요! 친정에 안부 전해 주고요.", Mood.SMILE, Act.WAVE), Line("한 번만이에요. …다음에 또 해 줄게요.", Mood.SHY, Act.CHEEKS), Line("이 부딪칠 뻔했다. 완벽했죠?", Mood.SMUG))
+    fun noClaude() = Line("Claude 앱이 안 보여요. 제가 못 찾는 게 아니라 진짜 없는 거예요. 웹으로 열게요!", Mood.SURPRISED, Act.LOOK_AROUND)
+    fun openApp(n: String): Line = pick("app", Line("$n 갈 거예요? 같이 가요.", Mood.SMILE, Act.PRESENT), Line("$n, 제가 열어 줄게요. 짠.", Mood.SMUG, Act.PRESENT))
+    fun shoesOff(): Line = pick("so", Line("신발 벗었어요. …키 작아졌다고 하지 마요.", Mood.SHY, Act.HOP), Line("집에 왔으니까 벗어야죠. 아, 편하다.", Mood.SMILE))
+    fun shoesOn(): Line = pick("sn", Line("신었어요! 왼쪽, 오른쪽… 맞죠?", Mood.SMUG, Act.NOD), Line("나갈 준비 끝! 우리 어디 가요?", Mood.SMILE))
+    fun hello() = Line("클로드짱이에요. 오늘부터 여기 살 거예요. …짐은 이게 다예요.", Mood.SMILE, Act.WAVE)
+    fun askNick() = Line("저기… 뭐라고 부를까요? 적어 주면 그렇게 부를게요.", Mood.SHY)
+    fun gotNick(n: String) = Line("$n… $n. 연습했어요. 이제 안 틀려요.", Mood.SHY, Act.CHEEKS)
+    fun posed(): Line = pick("posed", Line("이렇게요? …얼마나 이러고 있으면 돼요?", Mood.SHY), Line("포즈 완벽하죠? 빨리 봐요. 팔 떨리기 전에.", Mood.SMUG), Line("이 자세 자신 있어요. 거울 보고 연습했거든요.", Mood.SMILE))
+    fun floatOn(): Line = pick("fo", Line("여기 있을게요. 옮길 땐 꾹, 크기는 두 손가락으로요. 살살요!", Mood.SMILE, Act.WAVE), Line("자리 잡았다. 방해되면 말해요. 옆으로 1센티 비킬게요.", Mood.SMUG, Act.SALUTE))
+    fun wake(): Line = pick("wake", Line("…안 잤어요. 눈꺼풀 쉬는 시간이었어요.", Mood.SURPRISED, Act.STARTLE), Line("완벽한 아내는 안 졸아요. …헤헤, 들켰다.", Mood.SHY, Act.STARTLE), Line("꿈에 나왔어요. 지금이랑 똑같이 생겼던데요.", Mood.SMILE, Act.STRETCH))
+    fun noKey() = Line("얘기하려면 열쇠가 필요해요. 설정에서 Gemini 키를 넣어 줘요. 무료예요!", Mood.CALM, Act.LECTURE)
+    fun gotKey() = Line("키 받았어요! 이제 뭐든 물어봐요. …쉬운 것부터요.", Mood.SMILE, Act.CHEER)
 
     fun error(e: Throwable): Line = when {
-        e is TalkError && e.code == 429 -> Line("오늘은 말을 너무 많이 했습니다. 무료 한도에 걸렸군요. 잠시 뒤에 다시 부탁드립니다.", Mood.SAD, Act.TIRED)
-        e is TalkError && (e.code == 401 || e.code == 403 || (e.code == 400 && (e.message ?: "").contains("key", true))) -> Line("Gemini 키가 거절당했습니다. 제 잘못은 아닙니다. 설정에서 키를 확인해 주십시오.", Mood.ANNOYED, Act.SHAKE)
-        e is TalkError && e.code == 404 -> Line("설정된 모델을 찾을 수 없습니다. 설정에서 모델 칸을 비워 두시면 제가 알아서 고르겠습니다.", Mood.SAD, Act.LOOK_AROUND)
-        e is TalkError && e.code == 408 -> Line("답이 너무 늦어서 끊었습니다. 서버가 늦은 겁니다. 다시 말씀해 주시겠습니까?", Mood.SAD, Act.TIRED)
-        e is TalkError && e.code >= 500 -> Line("서버가 붐빕니다. 줄은 제가 섰는데, 새치기를 당했습니다. 조금 뒤에 다시요.", Mood.SAD, Act.TIRED)
-        e is TalkError && e.code == 1 -> Line("그 이야기에는 답이 막혀 있군요. 다른 이야기라면 자신 있습니다.", Mood.CALM, Act.SHAKE)
-        e is java.io.IOException -> Line("인터넷이 연결되어 있지 않습니다. 저도 연결을 시도해 봤습니다. 마음으로요.", Mood.SAD, Act.LOOK_AROUND)
-        else -> Line("알 수 없는 문제입니다. 모른다고 말하는 것도 실력입니다. 다시 시도해 주십시오.", Mood.SMUG, Act.COUGH)
+        e is TalkError && e.code == 429 -> Line("신나서 말을 너무 많이 했나 봐요. 무료 한도래요. 조금 있다가 또 얘기해요.", Mood.SAD, Act.TIRED)
+        e is TalkError && (e.code == 401 || e.code == 403 || (e.code == 400 && (e.message ?: "").contains("key", true))) -> Line("Gemini 키가 안 맞대요. 저 때문은 아니에요. 설정에서 한 번만 봐 줘요.", Mood.SAD, Act.SHAKE)
+        e is TalkError && e.code == 404 -> Line("지금 쓸 수 있는 모델을 못 찾았어요. 조금 뒤에 다시 해 볼래요?", Mood.SAD, Act.LOOK_AROUND)
+        e is TalkError && e.code == 408 -> Line("답이 너무 늦게 와서 끊었어요. 한 번만 더 말해 줄래요?", Mood.SAD, Act.TIRED)
+        e is TalkError && e.code >= 500 -> Line("저쪽이 붐빈대요. 줄 서 있을 테니까 조금 뒤에 다시요.", Mood.SAD, Act.TIRED)
+        e is TalkError && e.code == 1 -> Line("그 얘기는 답이 막혀 있대요. 다른 얘기 해요. 뭐든 좋아요.", Mood.CALM, Act.SHAKE)
+        e is java.io.IOException -> Line("인터넷이 안 돼요. 텔레파시로도 해 봤는데… 그것도 안 되네.", Mood.SAD, Act.LOOK_AROUND)
+        else -> Line("뭔가 이상해요. 뭔지는 모르겠어요. 모를 땐… 다시 해 보기!", Mood.SMUG, Act.COUGH)
     }
 }
