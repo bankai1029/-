@@ -46,3 +46,8 @@ android {
     // 이미 압축된 그림이라 다시 압축하지 않음
     androidResources { noCompress += listOf("bin", "jpg", "png") }
 }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}

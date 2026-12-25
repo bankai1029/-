@@ -40,6 +40,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
     }
 
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private val slack = 12 * ctx.resources.displayMetrics.density
     private val main = Handler(Looper.getMainLooper())
     private var part = 0
     private var x0 = 0f; private var y0 = 0f; private var rx = 0f; private var ry = 0f; private var t0 = 0L; private var lt = 0L
@@ -55,7 +56,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down = true; mode = 0; x0 = e.x; y0 = e.y; rx = e.rawX; ry = e.rawY; t0 = e.eventTime; lt = t0
-                part = stage.hit(e.x, e.y); main.removeCallbacks(lookAway)
+                part = stage.hit(e.x, e.y, slack); main.removeCallbacks(lookAway)
                 stage.cmd(Native.LOOK, e.x, e.y, 1f); main.postDelayed(longPress, 420)
             }
             MotionEvent.ACTION_MOVE -> {
@@ -64,7 +65,6 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
                 if (mode == 0 && far > slop) {
                     main.removeCallbacks(longPress)
                     if (part == Part.HEAD || part == Part.HAIR || part == Part.PIN) { mode = 1; cb.onPat(true, 0) } else if (canDrag) grab()
-                    if (mode == 2) { rx = e.rawX; ry = e.rawY; lt = e.eventTime; return true }
                 }
                 when (mode) {
                     1 -> { val hd = stage.head(); stage.cmd(Native.PAT, 1f, (e.x - hd[0]) / hd[2].coerceAtLeast(1f)) }

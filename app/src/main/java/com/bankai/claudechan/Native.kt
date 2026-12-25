@@ -14,7 +14,7 @@ object Native {
     @JvmStatic external fun frame(h: Long, w: Int, hh: Int, ox: Float, oy: Float, ppm: Float, dt: Float)
     @JvmStatic external fun cmd(h: Long, op: Int, a: Float, b: Float, c: Float)
     @JvmStatic external fun speak(h: Long, vowels: String, unit: Float)
-    @JvmStatic external fun hit(h: Long, x: Float, y: Float): Int
+    @JvmStatic external fun hit(h: Long, x: Float, y: Float, slack: Float): Int
     @JvmStatic external fun action(h: Long): Int
     @JvmStatic external fun calm(h: Long): Boolean
     @JvmStatic external fun head(h: Long, out: FloatArray)
@@ -22,7 +22,7 @@ object Native {
     @JvmStatic external fun spriteRect(h: Long, slot: Int, x: Float, y: Float, w: Float, hh: Float, a: Float, u0: Float, v0: Float, u1: Float, v1: Float)
 
     const val LOOK = 1; const val PAT = 2; const val GRAB = 3; const val SHOVE = 4; const val PLAY = 5; const val MOOD = 6
-    const val SLEEP = 7; const val SHOES = 8; const val TINT = 9; const val ENERGY = 10; const val SHADOW = 11; const val HUSH = 12
+    const val SLEEP = 7; const val SHOES = 8; const val TINT = 9; const val ENERGY = 10; const val SHADOW = 11; const val HUSH = 12; const val SHOW = 13
 }
 
 /** engine.h 의 Touched 와 같은 순서 */

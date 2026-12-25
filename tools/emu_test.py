@@ -2,7 +2,7 @@
 """가상 폰(에뮬레이터)에서 앱을 실제로 눌러 보고 화면을 찍는 검사.
 사용법: python3 tools/emu_test.py <apk> <결과 폴더>
 앱이 한 번이라도 죽으면 실패로 끝난다."""
-import io, os, re, subprocess, sys, threading, time
+import io, json, os, re, subprocess, sys, threading, time, urllib.request
 from PIL import Image, ImageDraw
 
 APK, OUT = sys.argv[1], sys.argv[2]
@@ -56,6 +56,19 @@ def press(*names, wait=1.0, must=True):
     print("못 찾음", names, [x[0] or x[1] for x in ns if x[0] or x[1]][:40], flush=True)
     if must: shot("못찾음_" + re.sub(r"\W", "", names[0]))
     return False
+def body():
+    """떠 있는 클로드짱의 발 위치"""
+    b = window("클로드짱") or [0, 0, W, H]; return (b[0] + b[2]) / 2, b[3] - .07 * m
+def head(): x, y = body(); return (x - .2 * m, y - 1.8 * m, x + .2 * m, y - 1.35 * m)
+def prefs(**kv):
+    """앱을 끄고 설정 파일을 직접 고침"""
+    f = f"/data/data/{P}/shared_prefs/claudechan.xml"; sh(f"am force-stop {P}"); x = sh(f"cat {f}")
+    if "<map" not in x: print("설정 파일을 못 읽음", x[:200], flush=True); return False
+    for k, v in kv.items():
+        x = re.sub(rf'\s*<(?:string|int|float|boolean|long) name="{k}"(?:[^>]*/>|>[^<]*</string>)', "", x)
+        t = f'<string name="{k}">{v}</string>' if isinstance(v, str) else f'<{"boolean" if isinstance(v, bool) else "int" if isinstance(v, int) else "float"} name="{k}" value="{str(v).lower()}" />'
+        x = x.replace("</map>", t + "</map>")
+    open("/tmp/p.xml", "w").write(x); own = sh(f"stat -c %u:%g {f}").strip(); adb("push", "/tmp/p.xml", f); sh(f"chown {own} {f}; restorecon {f}"); return True
 def during(cmd, name, after):
     th = threading.Thread(target=lambda: sh(cmd)); th.start(); shot(name, after); th.join()
 
@@ -93,34 +106,46 @@ press("도시"); time.sleep(1); press("예: 서울", must=False); sh("input text
 press("메뉴에 넣을 앱"); time.sleep(3); press("~Clock", must=False); press("~Camera", must=False); shot("app_picked", .5); press("완료"); time.sleep(1); sh("input keyevent 4"); shot("home_apps", 2)
 
 # 배경화면 자리 정하기
-press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); press("~Photo taken", "~bg", must=False); time.sleep(1); press("Add", "Done", must=False, wait=3)
+press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); press("~Photo taken", "bg.png", must=False, wait=3)
 i = shot("place_photo", 2); seen(i, "자리 정하기", (W * .3, H * .30, W * .7, H * .55)); sh(f"input swipe {int(W*.5)} {int(H*.6)} {int(W*.36)} {int(H*.63)} 700"); shot("place_moved", 2)
 press("배경화면으로 설정"); shot("wall_preview", 8)
 press("Set wallpaper", "~set wallpaper", "Apply", "~set", must=False); time.sleep(2); press("Home screen", "~home screen", "~home", must=False); time.sleep(3)
 sh("input keyevent 3"); i = shot("wall_home", 6); seen(i, "배경화면", (W * .14, H * .34, W * .60, H * .52)); tap(W * .36, H * .42); shot("wall_tap", 3)
 
 # 화면에 띄우기
-sh(f"am start -n {P}/.MainActivity"); time.sleep(3); press("화면에 띄우기"); i = shot("float_on", 6); size = 250 * 300 / 160; fx, fy = W * .84, H * .86; m = size / 1.8
-seen(i, "띄우기", (fx - .2 * m, fy - 1.8 * m, fx + .2 * m, fy - 1.35 * m)); print("창", window("클로드짱"), window("클로드짱 말풍선"), flush=True); shot("float_on2", 9)
-tap(fx, fy - 1.0 * m); shot("float_menu", 2.2); menu(4); shot("float_shoes", 3)
+sh(f"am start -n {P}/.MainActivity"); time.sleep(3); press("화면에 띄우기"); i = shot("float_on", 6); m = 250 * 300 / 160 / 1.8; seen(i, "띄우기", head()); print("창", window("클로드짱"), window("클로드짱 말풍선"), flush=True); shot("float_on2", 9)
+fx, fy = body(); tap(fx, fy - 1.25 * m); shot("float_menu", 2.2); menu(4); shot("float_shoes", 3)
 during(f"input swipe {int(fx)} {int(fy-.55*m)} {int(W*.30)} {int(H*.55-.55*m)} 2600", "float_drag", 1.6); shot("float_dropped", 2.5)
-fx, fy = W * .30, H * .55
-tap(fx, fy - 1.0 * m); shot("float_menu_left", 2.2); menu(0); shot("float_talk_nokey", 2.5); sh("cmd statusbar expand-notifications"); shot("notification", 2.5); sh("cmd statusbar collapse"); time.sleep(6)
-tap(fx, fy - 1.0 * m); time.sleep(2); menu(1); shot("open_claude", 1.2); shot("open_claude2", 6); sh("input keyevent 3"); time.sleep(2)
+fx, fy = body(); print("옮긴 자리", int(fx), int(fy), "목표", int(W * .30), int(H * .55), flush=True)
+if abs(fx - W * .30) > 20 or abs(fy - H * .55) > 20: bad.append("끌어 옮긴 자리")
+tap(fx, fy - 1.25 * m); shot("float_menu_left", 2.2); menu(0); shot("float_talk_nokey", 2.5); sh("input swipe 200 4 200 900 350"); shot("notification", 2.5); sh("input keyevent 4"); time.sleep(6)
+tap(fx, fy - 1.25 * m); time.sleep(2); menu(1); shot("open_claude", 1.2); shot("open_claude2", 6); sh("input keyevent 3"); time.sleep(2)
 sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19"); shot("float_low", 4); sh("dumpsys battery reset"); time.sleep(2)
 sh("am start -a android.settings.SETTINGS"); time.sleep(3); sh("cmd window user-rotation lock 1; wm user-rotation lock 1; settings put system user_rotation 1"); shot("landscape_hidden", 5); sh("cmd window user-rotation lock 0; wm user-rotation lock 0; settings put system user_rotation 0"); shot("portrait_back", 5); sh("input keyevent 3"); time.sleep(2)
 mem1 = sh(f"dumpsys meminfo {P}")
 
 # 시험용 키를 넣어 입력칸 확인 (가짜 키라서 '키가 거절당했다'는 대사가 정상), 폰을 새로 켠 것처럼 자동으로 뜨는지도 확인
-f = f"/data/data/{P}/shared_prefs/claudechan.xml"; x = sh(f"cat {f}")
-if "<map" in x:
-    sh(f"am force-stop {P}"); x = x.replace("</map>", '<string name="key">test-key-not-real</string><boolean name="boot" value="true" /></map>'); open("/tmp/p.xml", "w").write(x)
-    own = sh(f"stat -c %u:%g {f}").strip(); adb("push", "/tmp/p.xml", f); sh(f"chown {own} {f}; restorecon {f}"); sh("input keyevent 3"); time.sleep(2)
-    print(sh(f"am broadcast -f 32 -a android.intent.action.BOOT_COMPLETED -p {P}")[-200:]); i = shot("boot", 8); seen(i, "켜질 때 자동", (fx - .2 * m, fy - 1.8 * m, fx + .2 * m, fy - 1.35 * m))
-    tap(fx, fy - 1.0 * m); time.sleep(2); menu(0); shot("float_input", 3); sh("input text hi"); b = window("클로드짱 입력"); print("입력칸", b, flush=True)
+if prefs(key="test-key-not-real", boot=True, floating=True, shoes=True):
+    sh("input keyevent 3"); time.sleep(2); print(sh(f"am broadcast -f 32 -a android.intent.action.BOOT_COMPLETED -p {P}")[-200:]); i = shot("boot", 8); seen(i, "켜질 때 자동", head())
+    fx, fy = body(); tap(fx, fy - 1.25 * m); time.sleep(2); menu(0); shot("float_input", 3); sh("input text hi"); b = window("클로드짱 입력"); print("입력칸", b, flush=True)
     if b: tap(b[2] - 60, (b[1] + b[3]) / 2)
+    else: bad.append("입력칸")
     shot("float_asking", .3); shot("float_answer", 5)
-    sh(f"am start -n {P}/.MainActivity"); shot("home_key", 6); press("클로드짱에게 할 말"); shot("home_keyboard", 3); sh("input text hello"); press("보내기"); shot("home_asking", .3); shot("home_answer", 5); press("대화 기록", must=False); shot("history", 1.5)
+    sh(f"am start -n {P}/.MainActivity"); shot("home_key", 6); press("클로드짱에게 할 말"); shot("home_keyboard", 3); sh("input text hello"); press("보내기"); shot("home_asking", .3); shot("home_answer", 5)
+
+    # 시간대와 날씨에 따른 방 모습: 지금 실제로 눈과 비가 오는 도시를 찾아서 확인
+    C = {"Reykjavik": (64.15, -21.94), "Tromso": (69.65, 18.96), "Sapporo": (43.06, 141.35), "Anchorage": (61.22, -149.9), "Oslo": (59.91, 10.75), "Helsinki": (60.17, 24.94), "Seattle": (47.61, -122.33), "Vancouver": (49.28, -123.12), "Bergen": (60.39, 5.32), "London": (51.51, -.13),
+         "Singapore": (1.35, 103.82), "Kuala Lumpur": (3.14, 101.69), "Jakarta": (-6.21, 106.85), "Manila": (14.6, 120.98), "Bogota": (4.71, -74.07), "Quito": (-.18, -78.47), "Montreal": (45.5, -73.57), "Moscow": (55.76, 37.62), "Yakutsk": (62.03, 129.7), "Akita": (39.72, 140.1)}
+    try: now = json.load(urllib.request.urlopen("https://api.open-meteo.com/v1/forecast?latitude=" + ",".join(str(v[0]) for v in C.values()) + "&longitude=" + ",".join(str(v[1]) for v in C.values()) + "&current=weather_code", timeout=30)); code = {n: d["current"]["weather_code"] for n, d in zip(C, now)}
+    except Exception as e: print("날씨 조회 실패", e); code = {}
+    print(code, flush=True); snow = next((n for n, c in code.items() if 71 <= c <= 77 or c in (85, 86)), None); rain = next((n for n, c in code.items() if 51 <= c <= 67 or 80 <= c <= 82), None)
+    sh("settings put global auto_time 0")
+    for name, clock, city in (("scene_night", "2230", None), ("scene_dusk", "1740", None), ("scene_dawn", "0640", None), ("scene_snow", "1100", snow), ("scene_rain", "1500", rain)):
+        if city is None and name in ("scene_snow", "scene_rain"): continue
+        kv = dict(floating=False, weather=2 if city else 0)
+        if city: kv.update(lat=C[city][0], lon=C[city][1], city=city)
+        if city == "": continue
+        prefs(**kv); sh(f"date 1226{clock}2026.00"); sh(f"am start -n {P}/.MainActivity"); shot(name, 10)
 
 mem = mem1; open(f"{OUT}/meminfo.txt", "w").write(mem); print("\n".join(l for l in mem.splitlines() if re.search(r"TOTAL|Graphics|Native Heap|EGL|GL ", l)), flush=True)
 open(f"{OUT}/top.txt", "w").write(sh("top -b -n 2 -d 3 | head -60")); open(f"{OUT}/windows.txt", "w").write(sh("dumpsys window windows"))

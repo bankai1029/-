@@ -28,7 +28,7 @@ jobs:
       - name: 안드로이드 도구 준비
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
       - name: 빌드
-        run: gradle --no-daemon assembleRelease
+        run: gradle --no-daemon testReleaseUnitTest assembleRelease
       - run: mkdir out && cp app/build/outputs/apk/release/app-release.apk out/claudechan.apk
       - uses: actions/upload-artifact@v6
         with:

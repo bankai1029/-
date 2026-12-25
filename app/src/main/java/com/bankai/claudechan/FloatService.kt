@@ -102,10 +102,10 @@ class FloatService : Service(), Body, Toucher.Callback {
         stage.onReady = { h.post { view.animate().alpha(1f).setDuration(240).start() } }; stage.onFail = { h.post { stopSelf() } }; stage.onAct = { a -> h.post { acting = a != 0; grow() } }
         brain = Brain(this, Brain.Place.FLOAT); touch = Toucher(this, stage, this, true); view.setOnTouchListener { _, e -> touch.onTouch(e) }
         box = FrameLayout(this); box.addView(view, FrameLayout.LayoutParams(0, 0, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)); box.visibility = View.GONE
-        vp = params(0, 0, 0); resize(false); wm.addView(box, vp); box.post { onlyBody() }
+        vp = params(0, 0, 0); resize(false); if (!add(box, vp)) { stopSelf(); return }; box.post { onlyBody() }
         val f = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(power, f, RECEIVER_NOT_EXPORTED) else registerReceiver(power, f)
-        screen = getSystemService(PowerManager::class.java).isInteractive; refresh(); FloatTile.refresh(this)
+        screen = getSystemService(PowerManager::class.java).isInteractive; refresh(); FloatTile.refresh(this); WallService.refresh()
         h.postDelayed({ if (shown) { greeted = System.currentTimeMillis(); brain.say(Lines.floatOn()) } }, 900)
     }
 
@@ -121,7 +121,7 @@ class FloatService : Service(), Body, Toucher.Callback {
             listOf(menu, input, bub, box).forEach { v -> if (v != null) try { wm.removeViewImmediate(v) } catch (_: Exception) {} }
             stage.release()
         }
-        FloatTile.refresh(this); super.onDestroy()
+        FloatTile.refresh(this); WallService.refresh(); super.onDestroy()
     }
 
     // ───────── 알림 ─────────
@@ -150,6 +150,9 @@ class FloatService : Service(), Body, Toucher.Callback {
     private fun params(w: Int, hh: Int, extra: Int) = WindowManager.LayoutParams(w, hh, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or extra, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.LEFT; if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES; title = "클로드짱" }
+
+    /** 도중에 '다른 앱 위에 표시'가 꺼졌으면 조용히 물러남 */
+    private fun add(v: View, q: WindowManager.LayoutParams): Boolean = try { wm.addView(v, q); true } catch (e: Exception) { Log.w("claudechan", "창을 띄울 수 없음", e); h.post { stopSelf() }; false }
 
     private fun screenSize(): Point = if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { Point(it.width(), it.height()) } else Point().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(it) }
     private fun landscape() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -222,7 +225,7 @@ class FloatService : Service(), Body, Toucher.Callback {
 
     private fun ensureBubble(): BubbleView = bub ?: BubbleView(ui, dp(232)).also { b ->
         b.setOnClickListener { if (!b.hurry()) { if (p.key.isEmpty()) openSettings() else openInput() } }
-        bp = params(WRAP, WRAP, 0).apply { title = "클로드짱 말풍선" }; b.visibility = View.GONE; wm.addView(b, bp); bub = b
+        bp = params(WRAP, WRAP, 0).apply { title = "클로드짱 말풍선" }; b.visibility = View.GONE; add(b, bp!!); bub = b
     }
 
     /** 말풍선과 메뉴를 머리 옆에 맞춤 */
@@ -264,7 +267,7 @@ class FloatService : Service(), Body, Toucher.Callback {
         val g = GridLayout(ui).apply { background = round(C.paper, dp(24).toFloat(), C.deep, dp(2)); setPadding(dp(4), dp(4), dp(4), dp(4)); alpha = 0f; animate().alpha(1f).setDuration(130).start() }
         for ((v, n, f) in items) { v.contentDescription = n; v.tooltipText = n; v.background = touchable(round(0, dp(20).toFloat()), dp(20).toFloat()); v.setOnClickListener { closeMenu(); f() }; g.addView(v, GridLayout.LayoutParams().apply { width = dp(42); height = dp(42) }) }
         g.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeMenu(); false }
-        mp = params(WRAP, WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply { title = "클로드짱 메뉴" }; menu = g; follow(); wm.addView(g, mp)
+        mp = params(WRAP, WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply { title = "클로드짱 메뉴" }; menu = g; follow(); add(g, mp!!)
     }
     private fun appIcon(pkg: String): View? = Launch.icon(this, pkg)?.let { d -> ImageView(ui).apply { setImageDrawable(d); val q = dp(7); setPadding(q, q, q, q) } }
     private fun openSettings() { closeMenu(); brain.dismiss(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -285,7 +288,7 @@ class FloatService : Service(), Body, Toucher.Callback {
         root.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeInput(); false }
         val s = screenSize(); val q = params(minOf(s.x - dp(24), dp(440)), WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(); q.x = (s.x - q.width) / 2; q.y = (s.y * .30f).toInt(); q.title = "클로드짱 입력"; q.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-        input = root; wm.addView(root, q); ed.requestFocus(); h.postDelayed({ if (input === root) getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) }, 180)
+        input = root; add(root, q); ed.requestFocus(); h.postDelayed({ if (input === root) getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) }, 180)
     }
 }
 

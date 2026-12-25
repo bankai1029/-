@@ -85,7 +85,10 @@ class SettingsActivity : Activity() {
             val w = Sky.last(this); choice("날씨 이야기", "위치는 약 1km 단위로 뭉뚱그려 Open-Meteo에만 보내요", listOf("끔", "현재 위치", "도시"), p.weather) { pickWeather(it) }
             if (p.weather != 0) nav(if (p.weather == 2) p.city.ifEmpty { "도시 정하기" } else "현재 위치", if (w != null) "지금 ${w.word}, ${Math.round(w.temp)}도" else if (p.hasSpot) "날씨를 불러오는 중이에요" else "아직 위치를 몰라요", if (p.weather == 2) "바꾸기" else "새로 고침") { pickWeather(p.weather) }
         }
-        group("바로가기") { nav("메뉴에 넣을 앱", if (p.apps.isEmpty()) "자주 쓰는 앱을 클로드짱 옆에 둘 수 있어요" else p.apps.joinToString(", ") { Launch.name(this, it) }) { AppSheet(this) { build() }.show() } }
+        group("바로가기") { nav("메뉴에 넣을 앱", if (p.apps.isEmpty()) "자주 쓰는 앱을 클로드짱 옆에 둘 수 있어요" else p.apps.joinToString(", ") { Launch.name(this, it) }) { AppSheet(this) { build() }.show() }
+            if (android.os.Build.VERSION.SDK_INT >= 33) nav("빠른 설정에 단추 넣기", "화면 위에서 내린 창에서 바로 띄우고 들여보내요") { getSystemService(android.app.StatusBarManager::class.java)?.requestAddTileService(android.content.ComponentName(this, FloatTile::class.java), "클로드짱", android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat), mainExecutor) {} }
+            line("Claude 바로 열기", "앱 아이콘을 길게 누르면 Claude 열기, 띄우기, 말 걸기가 나와요", null, null)
+        }
         group("알아 두기") {
             line("비공식 팬 앱", "Anthropic이 만든 앱이 아니며, 대화는 구글 Gemini가 만들어요. 답이 틀릴 수 있으니 중요한 건 꼭 확인해 주세요.", null, null)
             line("도움받은 것들", "날씨 Open-Meteo.com (CC BY 4.0)\n아이콘 Phosphor Icons (MIT)\n발 모양 참고 MakeHuman (CC0)\n그림 읽기 stb_image (퍼블릭 도메인)", null) { Launch.web(this, "https://open-meteo.com/") }

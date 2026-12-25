@@ -67,6 +67,12 @@ object Wall {
 }
 
 class WallService : WallpaperService() {
+    companion object {
+        private val rooms = java.util.concurrent.CopyOnWriteArrayList<Room>()
+        /** 화면에 띄우기를 켜고 끌 때: 두 명으로 보이지 않게 배경화면 쪽은 잠시 비워 둠 */
+        fun refresh() = rooms.forEach { it.sync() }
+    }
+
     override fun onCreateEngine(): Engine = Room()
 
     inner class Room : Engine(), Body, SharedPreferences.OnSharedPreferenceChangeListener {
@@ -79,6 +85,8 @@ class WallService : WallpaperService() {
         private var off = .5f
         private var w = 0; private var hh = 0
         private var seen = 0L
+        private var out = false     // 둥둥 창으로 나가 있는 중
+        private var shownNow = false
         private val touch = Toucher(this@WallService, stage, object : Toucher.Callback {
             override fun onTap(part: Int) { if (part != Part.NONE) brain.onTap(part) }
             override fun onPat(start: Boolean, ms: Long) = brain.onPat(start, ms)
@@ -88,20 +96,22 @@ class WallService : WallpaperService() {
         @Synchronized private fun picture(): Bitmap = pic ?: Wall.picture(this@WallService).let { b -> (if (b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, false)).also { pic = it } }
         private fun cover() { if (w > 0) { val b = picture(); Wall.cover(stage, b.width, b.height, w, hh, off) } }
 
-        override fun onCreate(sh: SurfaceHolder) { super.onCreate(sh); setTouchEventsEnabled(true); setOffsetNotificationsEnabled(true); p.sp.registerOnSharedPreferenceChangeListener(this) }
+        override fun onCreate(sh: SurfaceHolder) { super.onCreate(sh); setTouchEventsEnabled(true); setOffsetNotificationsEnabled(true); p.sp.registerOnSharedPreferenceChangeListener(this); rooms.add(this); sync() }
         override fun onSurfaceChanged(sh: SurfaceHolder, f: Int, ww: Int, hhh: Int) { w = ww; hh = hhh; Wall.arrange(stage, p, w, hh); stage.surface(sh.surface, w, hh); cover() }
         override fun onSurfaceDestroyed(sh: SurfaceHolder) { stage.surface(null, 0, 0); super.onSurfaceDestroyed(sh) }
-        override fun onVisibilityChanged(v: Boolean) {
-            stage.visible = v; if (!v) { brain.stop(); return }
-            val awake = getSystemService(PowerManager::class.java).isInteractive; val long = System.currentTimeMillis() - seen > 2 * 3600_000L; brain.start(awake && (isPreview || (long && p.chatty > 0))); if (long) seen = System.currentTimeMillis()
+        override fun onVisibilityChanged(v: Boolean) { shownNow = v; stage.visible = v; sync(); if (v && !out) wake() else brain.stop() }
+        private fun wake() { val awake = getSystemService(PowerManager::class.java).isInteractive; val long = System.currentTimeMillis() - seen > 2 * 3600_000L; brain.start(awake && (isPreview || (long && p.chatty > 0))); if (long) seen = System.currentTimeMillis() }
+        fun sync() {
+            val o = FloatService.running && !isPreview; if (o == out) return
+            out = o; stage.cmd(Native.SHOW, if (o) 0f else 1f); if (o) { brain.stop(); stage.fps = 2; stage.calmFps = 2 } else { brain.applyMotion(); if (shownNow) brain.start(false) }
         }
-        override fun onTouchEvent(e: MotionEvent) { touch.onTouch(e) }
-        override fun onOffsetsChanged(x: Float, y: Float, xs: Float, ys: Float, xp: Int, yp: Int) { val n = if (xs <= 0f || xs >= 1f) .5f else x; if (n != off) { off = n; cover() } }
+        override fun onTouchEvent(e: MotionEvent) { if (!out) touch.onTouch(e) }
+        override fun onOffsetsChanged(x: Float, y: Float, xs: Float, ys: Float, xp: Int, yp: Int) { val n = if (xs <= 0f || xs >= 1f) .5f else x; if (n != off) { off = n; stage.rush(300); cover() } }
         override fun onSharedPreferenceChanged(s: SharedPreferences?, k: String?) {
-            when (k) { "wx", "wy", "ws" -> if (w > 0) Wall.arrange(stage, p, w, hh); "photo", "tone" -> { pic = null; val b = picture(); stage.run { Native.sprite(it, 0, b) }; cover(); if (android.os.Build.VERSION.SDK_INT >= 27) notifyColorsChanged() }; "shoes" -> brain.applyLook(); "motion" -> brain.applyMotion() }
+            when (k) { "wx", "wy", "ws" -> if (w > 0) Wall.arrange(stage, p, w, hh); "photo", "tone" -> { pic = null; val b = picture(); stage.run { Native.sprite(it, 0, b) }; cover(); if (android.os.Build.VERSION.SDK_INT >= 27) notifyColorsChanged() }; "shoes" -> brain.applyLook(); "motion" -> if (!out) brain.applyMotion() }
         }
         override fun onComputeColors(): WallpaperColors? = if (android.os.Build.VERSION.SDK_INT >= 27) try { WallpaperColors.fromBitmap(picture()) } catch (e: Exception) { null } else null
-        override fun onDestroy() { p.sp.unregisterOnSharedPreferenceChangeListener(this); brain.stop(); stage.release(); super.onDestroy() }
+        override fun onDestroy() { rooms.remove(this); p.sp.unregisterOnSharedPreferenceChangeListener(this); brain.stop(); stage.release(); super.onDestroy() }
 
         // 배경화면에는 창을 얹을 수 없어서 말풍선을 그림으로 그려 넣음
         override fun bubble(s: Speech) {

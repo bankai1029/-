@@ -75,6 +75,8 @@ class BubbleView(ctx: Context, private val maxW: Int) : View(ctx) {
     private val path = Path(); private val box = RectF()
     private val px = dp(14); private val py = dp(11); private val tw = dp(11); private val lines = 9
 
+    init { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
+
     fun say(s: Speech, instant: Boolean = false) { speech = s; thinking = false; t0 = if (instant) 0 else SystemClock.uptimeMillis(); span = SpannableString(s.text); lay = null; contentDescription = s.text; requestLayout(); invalidate() }
     fun think() { speech = null; thinking = true; t0 = SystemClock.uptimeMillis(); lay = null; contentDescription = "생각 중"; requestLayout(); invalidate() }
     /** 다 안 나왔으면 한 번에 보여 줌 */

@@ -41,6 +41,9 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     @Volatile var ppm = 100f
     @Volatile var fps = 30
     @Volatile var calmFps = 20
+    @Volatile private var rushUntil = 0L
+    /** 잠깐 동안 60프레임으로 그림 (배경이 미끄러질 때) */
+    fun rush(ms: Long) { rushUntil = System.nanoTime() + ms * 1_000_000L }
     @Volatile var visible = false
         set(v) { field = v; h.post { kick() } }
     @Volatile var failed = false
@@ -70,7 +73,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     fun play(act: Int, speed: Float = 1f) = cmd(Native.PLAY, act.toFloat(), speed)
     fun mood(m: Int, strength: Float, sec: Float) = cmd(Native.MOOD, m.toFloat(), strength, sec)
 
-    fun hit(x: Float, y: Float): Int = synchronized(lock) { if (nat != 0L) Native.hit(nat, x, y) else 0 }
+    fun hit(x: Float, y: Float, slack: Float = 0f): Int = synchronized(lock) { if (nat != 0L) Native.hit(nat, x, y, slack) else 0 }
     fun action(): Int = synchronized(lock) { if (nat != 0L) Native.action(nat) else 0 }
     /** 머리의 화면 위치 x, y 와 반지름(px, 왼쪽 위 기준) */
     fun head(): FloatArray = FloatArray(3).also { o -> synchronized(lock) { if (nat != 0L) Native.head(nat, o) } }
@@ -113,7 +116,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
         override fun doFrame(ns: Long) {
             val s = surf
             if (!visible || s == null || nat == 0L) { ticking = false; last = 0L; return }
-            val step = 1_000_000_000L / (if (glOk && Native.calm(nat)) calmFps else fps).coerceIn(5, 120)
+            val step = 1_000_000_000L / (if (ns < rushUntil) 60 else if (glOk && Native.calm(nat)) calmFps else fps).coerceIn(2, 120)
             if (last == 0L || ns - last >= step - 3_000_000L) {
                 val dt = if (last == 0L) 1f else (ns - last) / 1e9f
                 last = ns

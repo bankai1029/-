@@ -46,7 +46,7 @@ public:
     void update(float dt);
     void draw(bool clear);
 
-    int hit(float x, float y);                       // 화면 좌표(왼쪽 위 기준) → Touched
+    int hit(float x, float y, float slack = 0);      // 화면 좌표(왼쪽 위 기준) → Touched. slack 은 빗나가도 봐주는 거리(px)
     void look(float x, float y, float strength);     // 화면 좌표를 쳐다봄. strength 0 이면 놓아 줌
     void pat(bool on, float x);                      // 머리 쓰다듬기
     void grab(bool on);                              // 들어 올려 옮기는 중
@@ -60,6 +60,7 @@ public:
     void tint(float r, float g, float b) { tint_[0] = r; tint_[1] = g; tint_[2] = b; }
     void energy(float e) { energy_ = e; }            // 0 지침 ~ 1 평소
     void shadow(float a) { shadow_ = a; }
+    void show(bool on) { hidden_ = !on; }            // 끄면 배경 그림만 그림
     bool busy() const { return act_ != A_NONE; }
     int action() const { return act_; }
     bool calm() const;                               // 거의 안 움직이는 중(프레임을 낮춰도 됨)
@@ -93,7 +94,7 @@ private:
     int parent[BONE_COUNT]; V3 rest[BONE_COUNT], pos[BONE_COUNT]; Q n[BONE_COUNT], g[BONE_COUNT];
     std::vector<Spring> sp;
     unsigned prog = 0, quad = 0, btex = 0; int uVP, uTex, uCol, uMode, uGrow, uTint, uEye, qRect, qUV, qA, qMode; unsigned qvao = 0;
-    int W = 1, H = 1; float ox_ = 0, oy_ = 0, ppm_ = 100; bool shoes_ = true; float shoe_ = 1; float tint_[3] = {1, 1, 1}, shadow_ = .28f;
+    int W = 1, H = 1; float ox_ = 0, oy_ = 0, ppm_ = 100; bool shoes_ = true, hidden_ = false; float shoe_ = 1; float tint_[3] = {1, 1, 1}, shadow_ = .28f;
     float time = 0, energy_ = 1, en_ = 1; Rng rng;
     Ctl cur{}; float mw_[MORPH_COUNT] = {}; bool morphDirty = true;
     // 기본 움직임

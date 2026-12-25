@@ -233,10 +233,11 @@ void Engine::draw(bool clear) {
     };
     glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glUseProgram(quad); glBindVertexArray(qvao); glActiveTexture(GL_TEXTURE0);
     if (spr[0].t.id && spr[0].a > 0) rect(spr[0].x, spr[0].y, spr[0].w, spr[0].h, &spr[0], spr[0].a);
-    if (shadow_ > 0) {
+    if (shadow_ > 0 && !hidden_) {
         V3 a = pos[B_Foot_L], b = pos[B_Foot_R]; float cx = (a.x + b.x) / 2, w = .27f + std::fabs(a.x - b.x) * .5f, lift = sat(1 - std::max(0.f, std::min(a.y, b.y) - .13f) * 4) * (1 - grabW);
         if (lift > .01f) rect(ox_ + (cx - w) * ppm_, H - oy_ - .062f * ppm_, 2 * w * ppm_, .115f * ppm_, nullptr, shadow_ * lift);
     }
+    if (!hidden_) {
     uploadMorph(cur);
     static thread_local float bm[BONE_COUNT * 12];
     for (int i = 0; i < BONE_COUNT; i++) {
@@ -257,6 +258,7 @@ void Engine::draw(bool clear) {
         if (m.tex >= 0) glBindTexture(GL_TEXTURE_2D, tex[m.tex].id);
         glBindVertexArray(m.vao); if (!m.dbo) glVertexAttrib3f(5, 0, 0, 0);
         glDrawElements(GL_TRIANGLES, m.ni, GL_UNSIGNED_SHORT, nullptr);
+    }
     }
     glDepthMask(1); glEnable(GL_BLEND); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glUseProgram(quad); glBindVertexArray(qvao);
     for (int k = 1; k < 4; k++) if (spr[k].t.id && spr[k].a > 0) rect(spr[k].x, spr[k].y, spr[k].w, spr[k].h, &spr[k], spr[k].a);

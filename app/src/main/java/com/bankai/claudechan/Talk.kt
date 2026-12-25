@@ -89,16 +89,11 @@ class Talk(ctx: Context) {
             .put("contents", c)
             .put("generationConfig", JSONObject().put("temperature", 1.0).put("maxOutputTokens", 2048).put("responseMimeType", "application/json").put("responseSchema", schema).put("thinkingConfig", JSONObject().put("thinkingLevel", "low")))
         val r = post(body)
-        val parts = r.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: throw TalkError(1, "blocked")
-        val sb = StringBuilder(); for (i in 0 until parts.length()) { val q = parts.optJSONObject(i) ?: continue; if (!q.optBoolean("thought")) sb.append(q.optString("text")) }
-        val raw = sb.toString().trim(); if (raw.isEmpty()) throw TalkError(1, "empty")
-        val o = try { JSONObject(raw.substring(raw.indexOf('{').coerceAtLeast(0))) } catch (e: Exception) { JSONObject().put("say", if (raw.startsWith("{")) "" else raw) }
-        val say = tidy(o.optString("say")).ifEmpty { throw TalkError(1, "empty") }
+        val a = parse(r); val say = a.line.text
         val now = System.currentTimeMillis(); add(Said(true, text, now), Said(false, say, now))
-        return Reply(Line(say, Mood.byName[o.optString("mood")] ?: Mood.CALM, Act.byName[o.optString("act")] ?: Act.NONE), o.optString("todo", "none"))
+        return a
     }
 
-    private fun tidy(s: String) = s.replace("**", "").replace("*", "").replace("#", "").replace(Regex("\\n{2,}"), "\n").trim().take(600)
     private fun turn(role: String, t: String) = JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", t)))
 
     /** 키가 되는지 확인하고, 쓸 모델 이름을 돌려줌 */
@@ -109,7 +104,7 @@ class Talk(ctx: Context) {
 
     private fun post(body: JSONObject): JSONObject {
         val key = p.key; var last: IOException = TalkError(503, "unavailable")
-        for (m in listOf(p.model, MAIN, SECOND).filter { it.isNotEmpty() }.distinct()) for (attempt in 0..1) {
+        for (m in (listOf(p.model) + MODELS).filter { it.isNotEmpty() }.distinct()) for (attempt in 0..1) {
             try {
                 return once(body, key, m).also { usedModel = m }
             } catch (e: SocketTimeoutException) { last = TalkError(408, "timeout"); break }
@@ -153,9 +148,20 @@ class Talk(ctx: Context) {
 
     companion object {
         private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-        const val MAIN = "gemini-flash-lite-latest"
-        const val SECOND = "gemini-flash-latest"
+        /** 앞에서부터 시도. 무료 한도가 넉넉한 가벼운 모델 먼저 */
+        private val MODELS = listOf("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.8-flash")
+        /** Gemini 응답 → 대사, 표정, 동작, 할 일 */
+        fun parse(r: JSONObject): Reply {
+            val parts = r.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: throw TalkError(1, "blocked")
+            val sb = StringBuilder(); for (i in 0 until parts.length()) { val q = parts.optJSONObject(i) ?: continue; if (!q.optBoolean("thought")) sb.append(q.optString("text")) }
+            val raw = sb.toString().trim(); if (raw.isEmpty()) throw TalkError(1, "empty")
+            val o = try { JSONObject(raw.substring(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) } catch (e: Exception) { JSONObject().put("say", if ('{' in raw) "" else raw) }
+            val say = tidy(o.optString("say")).ifEmpty { throw TalkError(1, "empty") }
+            return Reply(Line(say, Mood.byName[o.optString("mood")] ?: Mood.CALM, Act.byName[o.optString("act")] ?: Act.NONE), o.optString("todo", "none"))
+        }
+        private fun tidy(s: String) = s.replace("**", "").replace("*", "").replace("#", "").replace(Regex("\\n{2,}"), "\n").trim().take(600)
+
         private val LOCK = Any()
-        @Volatile var usedModel = MAIN
+        @Volatile var usedModel = ""
     }
 }

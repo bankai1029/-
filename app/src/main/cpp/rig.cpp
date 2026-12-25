@@ -183,9 +183,10 @@ void Engine::springs(float dt, V3 acc) {
 }
 
 // ───────── 어디를 만졌는지 ─────────
-int Engine::hit(float x, float y) {
-    V3 o, d; ray(x, y, o, d); float best = 1e9f; int r = R_NONE;
-    auto sph = [&](V3 c, float R, int id) { V3 m = o - c; float b = dot(m, d), q = b * b - dot(m, m) + R * R; if (q < 0) return; float t = -b - std::sqrt(q); if (t < best) { best = t; r = id; } };
+int Engine::hit(float x, float y, float slack) {
+    if (slack > 0) { int r = hit(x, y, 0); if (r != R_NONE) return r; } // 정확히 맞은 곳이 먼저
+    V3 o, d; ray(x, y, o, d); float best = 1e9f, more = slack / ppm_; int r = R_NONE; if (hidden_) return r;
+    auto sph = [&](V3 c, float R, int id) { R += more; V3 m = o - c; float b = dot(m, d), q = b * b - dot(m, m) + R * R; if (q < 0) return; float t = -b - std::sqrt(q); if (t < best) { best = t; r = id; } };
     auto cap = [&](V3 a, V3 b, float ra, float rb, int id) { for (int i = 0; i <= 5; i++) sph(mix(a, b, i / 5.f), mix(ra, rb, i / 5.f), id); };
     sph(skin(B_Head, {.068f, 1.661f, .085f}), .042f, R_PIN); sph(skin(B_Head, {0, 1.690f, -.005f}), .112f, R_HEAD); sph(skin(B_Head, {.036f, 1.585f, .058f}), .038f, R_CHEEK_L); sph(skin(B_Head, {-.036f, 1.585f, .058f}), .038f, R_CHEEK_R);
     sph(skin(B_Head, {0, 1.605f, .080f}), .020f, R_NOSE); sph(skin(B_Head, {0, 1.625f, .010f}), .085f, R_HEAD);
