@@ -302,7 +302,7 @@ class FloatService : Service(), Body, Toucher.Callback {
         q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(); q.x = (s.x - q.width) / 2; q.title = "클로드짱 입력"; q.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
         root.measure(View.MeasureSpec.makeMeasureSpec(q.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); val tall = root.measuredHeight; val shelf = (s.y * .45f).toInt()
         if (!landscape() && 1.86f * m < shelf) { // 키보드에 가리지 않게 입력칸 위에 올라섬
-            q.y = shelf; if (back == null) back = floatArrayOf(footX, footY); stage.play(Act.HOP); glideTo(footX.coerceIn(q.x + .32f * m, q.x + q.width - .32f * m), shelf + dp(9).toFloat())
+            q.y = shelf; if (back == null) back = floatArrayOf(footX, footY); stage.play(Act.HOP); glideTo(footX.coerceIn(q.x + .32f * m, q.x + q.width - .32f * m), shelf + dp(8) - .055f * m)
         } else { // 얼굴을 가리지 않는 높이에 놓음
             val hy = footY - 1.61f * m; val top = hy - .24f * m; val low = hy + .24f * m; var y = s.y * (if (landscape()) .06f else .28f); if (y < low && y + tall > top) y = if (top - tall > dp(28)) top - tall else low; q.y = y.toInt()
         }

@@ -106,7 +106,7 @@ press("도시"); time.sleep(1); press("예: 서울", must=False); sh("input text
 press("메뉴에 넣을 앱"); time.sleep(3); press("~Clock", must=False); press("~Camera", must=False); shot("app_picked", .5); press("완료"); time.sleep(1); sh("input keyevent 4"); shot("home_apps", 2)
 
 # 배경화면 자리 정하기
-press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); press("~Photo taken", "~bg.png", must=False, wait=3)
+press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); (press("~Photo taken", must=False, wait=3) if api >= 33 else (tap(W * .2, H * .45), time.sleep(3)))
 i = shot("place_photo", 2); seen(i, "자리 정하기", (W * .3, H * .30, W * .7, H * .55)); sh(f"input swipe {int(W*.5)} {int(H*.6)} {int(W*.36)} {int(H*.63)} 700"); shot("place_moved", 2)
 press("배경화면으로 설정"); shot("wall_preview", 8)
 press("Set wallpaper", "~set wallpaper", "Apply", "~set", must=False); time.sleep(2); press("Home screen", "~home screen", "~home", must=False); time.sleep(3)
@@ -118,7 +118,7 @@ fx, fy = body(); tap(fx, fy - 1.25 * m); shot("float_menu", 2.2); menu(4); shot(
 during(f"input swipe {int(fx)} {int(fy-.55*m)} {int(W*.30)} {int(H*.55-.55*m)} 2600", "float_drag", 1.6); shot("float_dropped", 2.5)
 fx, fy = body(); print("옮긴 자리", int(fx), int(fy), "목표", int(W * .30), int(H * .55), flush=True)
 if abs(fx - W * .30) > 20 or abs(fy - H * .55) > 20: bad.append("끌어 옮긴 자리")
-tap(fx, fy - 1.25 * m); shot("float_menu_left", 2.2); menu(0); shot("float_talk_nokey", 2.5); sh("input swipe 200 4 200 900 350"); shot("notification", 2.5); sh("input keyevent 4"); time.sleep(6)
+tap(fx, fy - 1.25 * m); shot("float_menu_left", 2.2); menu(0); shot("float_talk_nokey", 2.5); sh("service call statusbar 1"); shot("notification", 3); sh("service call statusbar 2"); time.sleep(6)
 tap(fx, fy - 1.25 * m); time.sleep(2); menu(1); shot("open_claude", 1.2); shot("open_claude2", 6); sh("input keyevent 3"); time.sleep(2)
 sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19"); shot("float_low", 4); sh("dumpsys battery reset"); time.sleep(2)
 sh("am start -a android.settings.SETTINGS"); time.sleep(3); sh("cmd window user-rotation lock 1; wm user-rotation lock 1; settings put system user_rotation 1"); shot("landscape_hidden", 5); sh("cmd window user-rotation lock 0; wm user-rotation lock 0; settings put system user_rotation 0"); shot("portrait_back", 5); sh("input keyevent 3"); time.sleep(2)
@@ -141,8 +141,11 @@ if prefs(key="test-key-not-real", boot=True, floating=True, shoes=True):
     # 시간대와 날씨에 따른 방 모습: 지금 실제로 눈과 비가 오는 도시를 찾아서 확인
     C = {"Reykjavik": (64.15, -21.94), "Tromso": (69.65, 18.96), "Sapporo": (43.06, 141.35), "Anchorage": (61.22, -149.9), "Oslo": (59.91, 10.75), "Helsinki": (60.17, 24.94), "Seattle": (47.61, -122.33), "Vancouver": (49.28, -123.12), "Bergen": (60.39, 5.32), "London": (51.51, -.13),
          "Singapore": (1.35, 103.82), "Kuala Lumpur": (3.14, 101.69), "Jakarta": (-6.21, 106.85), "Manila": (14.6, 120.98), "Bogota": (4.71, -74.07), "Quito": (-.18, -78.47), "Montreal": (45.5, -73.57), "Moscow": (55.76, 37.62), "Yakutsk": (62.03, 129.7), "Akita": (39.72, 140.1)}
-    try: now = json.load(urllib.request.urlopen("https://api.open-meteo.com/v1/forecast?latitude=" + ",".join(str(v[0]) for v in C.values()) + "&longitude=" + ",".join(str(v[1]) for v in C.values()) + "&current=weather_code", timeout=30)); code = {n: d["current"]["weather_code"] for n, d in zip(C, now)}
-    except Exception as e: print("날씨 조회 실패", e); code = {}
+    code = {}
+    for _ in range(4):
+        if code: break
+        try: now = json.load(urllib.request.urlopen("https://api.open-meteo.com/v1/forecast?latitude=" + ",".join(str(v[0]) for v in C.values()) + "&longitude=" + ",".join(str(v[1]) for v in C.values()) + "&current=weather_code", timeout=30)); code = {n: d["current"]["weather_code"] for n, d in zip(C, now)}
+        except Exception as e: print("날씨 조회 실패", e); time.sleep(5)
     print(code, flush=True); snow = next((n for n, c in code.items() if 71 <= c <= 77 or c in (85, 86)), None); rain = next((n for n, c in code.items() if 51 <= c <= 67 or 80 <= c <= 82), None)
     sh("settings put global auto_time 0")
     for name, clock, city in (("scene_night", "2230", None), ("scene_dusk", "1740", None), ("scene_dawn", "0640", None), ("scene_snow", "1100", snow), ("scene_rain", "1500", rain)):
