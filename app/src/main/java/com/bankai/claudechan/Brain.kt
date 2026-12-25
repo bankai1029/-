@@ -31,6 +31,7 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     val p = Prefs(b.ctx)
     private val talk = Talk(b.ctx)
     private val h = Handler(Looper.getMainLooper())
+    private val mail = Handler(Looper.getMainLooper()) // 대화 답을 받는 곳. 쉬는 동안에도 비우지 않음
     private var on = false
     private var touched = SystemClock.elapsedRealtime()
     private var nextAct = 0L
@@ -55,13 +56,18 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     // ───────── 켜고 끄기 ─────────
     fun start(greet: Boolean) {
         if (on) return
-        on = true; touched = now; nextAct = now + 9000; planTalk(); applyLook(); applyMotion()
+        on = true; touched = now; nextAct = now + 9000; applyLook()
+        // 화면을 껐다 켤 때마다 처음부터 다시 재면 영영 말을 못 거니, 때가 지났으면 켜고 나서 곧 말함
+        if (nextTalk == 0L || place == Place.HOME) planTalk() else nextTalk = maxOf(nextTalk, now + Random.nextLong(5000, 14_000))
+        applyMotion()
         val f = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply { addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) }
         if (android.os.Build.VERSION.SDK_INT >= 33) b.ctx.registerReceiver(events, f, Context.RECEIVER_NOT_EXPORTED) else b.ctx.registerReceiver(events, f)
         Sky.refresh(b.ctx)
-        if (greet) h.postDelayed({ if (on) say(Lines.greet(Status.now(b.ctx).hour, p.nick)) }, 700)
+        if (greet) h.postDelayed({ greet() }, 700)
         h.removeCallbacks(tick); h.postDelayed(tick, 1000)
     }
+
+    fun greet() { if (!on || asking) return; if (asleep) doze(false); planTalk(); say(Lines.greet(Status.now(b.ctx).hour, p.nick)) }
 
     fun stop() {
         if (!on) return
@@ -104,7 +110,7 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
         Thread {
             var r: Reply? = null; var e: Throwable? = null
             try { r = talk.ask(t) } catch (x: Throwable) { e = x }
-            h.post {
+            mail.post {
                 asking = false; h.removeCallbacks(again); if (!on) return@post
                 if (r == null) { say(Lines.error(e!!)); return@post }
                 if (r.line.act == Act.NONE) b.stage.play(Act.NONE) // 생각하던 자세를 풀고 말함

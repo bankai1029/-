@@ -140,7 +140,7 @@ class FloatService : Service(), Body, Toucher.Callback {
             when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> { screen = false; closeInput(); closeMenu() }
                 Intent.ACTION_SCREEN_ON -> screen = true
-                Intent.ACTION_USER_PRESENT -> if (shown && p.chatty > 0 && System.currentTimeMillis() - greeted > 3 * 3600_000L) { greeted = System.currentTimeMillis(); h.postDelayed({ if (shown) brain.say(Lines.greet(Status.now(this@FloatService).hour, p.nick)) }, 900) }
+                Intent.ACTION_USER_PRESENT -> if (shown && p.chatty > 0 && System.currentTimeMillis() - greeted > 3 * 3600_000L) { greeted = System.currentTimeMillis(); h.postDelayed({ brain.greet() }, 900) }
             }
             refresh()
         }

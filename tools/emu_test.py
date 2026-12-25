@@ -106,7 +106,8 @@ press("도시"); time.sleep(1); press("예: 서울", must=False); sh("input text
 press("메뉴에 넣을 앱"); time.sleep(3); press("~Clock", must=False); press("~Camera", must=False); shot("app_picked", .5); press("완료"); time.sleep(1); sh("input keyevent 4"); shot("home_apps", 2)
 
 # 배경화면 자리 정하기
-press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); (press("~Photo taken", must=False, wait=3) if api >= 33 else (tap(W * .2, H * .45), time.sleep(3)))
+press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); (press("~Photo taken", must=False, wait=3) if api >= 33 else (sh(f"input swipe {int(W*.12)} {int(H*.49)} {int(W*.12)} {int(H*.49)} 90"), time.sleep(3)))
+if any("RECENT IMAGES" in x[0] for x in nodes()): print("옛 파일 고르기 창에서 못 골라서 사진 없이 진행", flush=True); sh("input keyevent 4"); time.sleep(2)
 i = shot("place_photo", 2); seen(i, "자리 정하기", (W * .3, H * .30, W * .7, H * .55)); sh(f"input swipe {int(W*.5)} {int(H*.6)} {int(W*.36)} {int(H*.63)} 700"); shot("place_moved", 2)
 press("배경화면으로 설정"); shot("wall_preview", 8)
 press("Set wallpaper", "~set wallpaper", "Apply", "~set", must=False); time.sleep(2); press("Home screen", "~home screen", "~home", must=False); time.sleep(3)
@@ -127,7 +128,7 @@ mem1 = sh(f"dumpsys meminfo {P}")
 # 시험용 키를 넣어 입력칸 확인 (가짜 키라서 '키가 거절당했다'는 대사가 정상), 폰을 새로 켠 것처럼 자동으로 뜨는지도 확인
 if prefs(key="test-key-not-real", boot=True, floating=True, shoes=True):
     sh("input keyevent 3"); time.sleep(2); print(sh(f"am broadcast -f 32 -a android.intent.action.BOOT_COMPLETED -p {P}")[-200:]); i = shot("boot", 8); seen(i, "켜질 때 자동", head())
-    fx, fy = body(); tap(fx, fy - 1.25 * m); time.sleep(2); menu(0); shot("float_input", 3); seen(shot("float_input2", 1), "입력칸 위", head()); sh("input text hi"); b = window("클로드짱 입력"); print("입력칸", b, flush=True)
+    fx, fy = body(); tap(fx, fy - 1.25 * m); time.sleep(2); menu(0); shot("float_input", 3); seen(shot("float_input2", 1), "입력칸 위", head()); tap(W * .60, H * .765); time.sleep(1); shot("float_key", 1); sh("input text hi"); b = window("클로드짱 입력"); print("입력칸", b, flush=True)
     if b: tap(b[2] - 60, (b[1] + b[3]) / 2)
     else: bad.append("입력칸")
     shot("float_asking", .3); shot("float_answer", 5)

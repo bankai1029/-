@@ -83,7 +83,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
                 when (mode) {
                     0 -> if (e.actionMasked == MotionEvent.ACTION_UP && hypot(e.rawX - rx, e.rawY - ry) <= slop) cb.onTap(part)
                     1 -> { stage.cmd(Native.PAT, 0f); cb.onPat(false, e.eventTime - t0) }
-                    2 -> { main.removeCallbacks(still); stage.cmd(Native.SHOVE, 0f, 0f); stage.cmd(Native.GRAB, 0f); cb.onDrop() }
+                    2 -> { val dx = e.rawX - rx; val dy = e.rawY - ry; if (dx != 0f || dy != 0f) cb.onDrag(dx, dy, 0f, 0f); main.removeCallbacks(still); stage.cmd(Native.SHOVE, 0f, 0f); stage.cmd(Native.GRAB, 0f); cb.onDrop() }
                 }
                 mode = 0; main.removeCallbacks(lookAway); main.postDelayed(lookAway, 1600)
             }

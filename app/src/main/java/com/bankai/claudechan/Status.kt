@@ -55,7 +55,8 @@ object Sky {
         if (p.weather == 0 || !p.hasSpot || busy || (!force && (now - (cache?.at ?: 0) < 45 * 60_000L || now - tried < 5 * 60_000L))) { done?.invoke(cache); return }
         busy = true; tried = now
         Thread {
-            val w = try { fetch(p) } catch (e: Exception) { null }
+            var w: Weather? = null
+            for (k in 0..2) try { if (k > 0) Thread.sleep(4000L * k); w = fetch(p); break } catch (e: Exception) { android.util.Log.w("claudechan", "날씨를 못 받음: $e") }
             if (w != null) cache = w
             busy = false
             main.post { done?.invoke(w) }
