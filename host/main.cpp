@@ -1,0 +1,47 @@
+// 데스크톱에서 같은 엔진을 돌려 그림으로 확인하는 도구
+// 사용: chara <assets/chara> <out.png|frames-dir> <스크립트...>
+//   스크립트 단어: size W H | place X Y PPM | bg R G B | cols N | step S (S초 진행) | shot | film N FPS | cut (투명 PNG) | act N | mood N S T | look X Y S | pat X | unpat | grab | drop | shove X Y | shoes 0/1 | say 모음열 | sleep 0/1 | morph i v | seed N | energy E
+#include "../app/src/main/cpp/engine.h"
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
+
+int main(int argc, char** argv) {
+    std::string dir = argv[1], out = argv[2];
+    auto gpd = (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
+    EGLDisplay d = gpd ? gpd(0x31DD /*SURFACELESS_MESA*/, EGL_DEFAULT_DISPLAY, nullptr) : eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    EGLint a, b; if (!eglInitialize(d, &a, &b)) { fprintf(stderr, "egl init 실패\n"); return 1; } eglBindAPI(EGL_OPENGL_ES_API);
+    EGLint ca[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE}; EGLConfig cf; EGLint n = 0; eglChooseConfig(d, ca, &cf, 1, &n);
+    EGLint xa[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}; EGLContext cx = eglCreateContext(d, n ? cf : nullptr, EGL_NO_CONTEXT, xa); eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, cx);
+    Engine e; if (!e.load([&](const std::string& f, std::vector<uint8_t>& o) { std::ifstream i(dir + "/" + f, std::ios::binary); if (!i) return false; o.assign(std::istreambuf_iterator<char>(i), {}); return true; })) return 1;
+    int W = 420, H = 640, cols = 6; float bg[3] = {.875f, .89f, .918f}, ox = 210, oy = 24, ppm = 330; std::vector<std::vector<uint8_t>> shots; e.glInit(4096);
+    unsigned fbo[2] = {}, rb[4] = {}; auto target = [&] {
+        if (fbo[0]) { glDeleteFramebuffers(2, fbo); glDeleteRenderbuffers(3, rb); } glGenFramebuffers(2, fbo); glGenRenderbuffers(3, rb);
+        for (int i = 0; i < 2; i++) { glBindFramebuffer(GL_FRAMEBUFFER, fbo[i]); glBindRenderbuffer(GL_RENDERBUFFER, rb[i]); if (i) glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, W, H); else glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb[i]);
+            if (!i) { glBindRenderbuffer(GL_RENDERBUFFER, rb[2]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rb[2]); } } };
+    auto grab = [&] { e.resize(W, H); e.place(ox, oy, ppm); glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]); glColorMask(1, 1, 1, 1); e.draw(true); glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo[0]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo[1]); glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo[1]); std::vector<uint8_t> p(W * H * 4), o(W * H * 3); glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, p.data());
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) for (int c = 0; c < 3; c++) { const uint8_t* q = &p[((H - 1 - y) * W + x) * 4]; float v = q[c] + (255 - q[3]) * bg[c]; o[(y * W + x) * 3 + c] = (uint8_t)std::min(255.f, v + .5f); } return o; };
+    auto step = [&](float s) { e.resize(W, H); e.place(ox, oy, ppm); for (float t = 0; t < s - 1e-4f; t += 1 / 30.f) e.update(std::min(1 / 30.f, s - t)); };
+    target(); int filmN = 0; auto num = [&](int& i) { return (float)atof(argv[++i]); };
+    for (int i = 3; i < argc; i++) { std::string c = argv[i];
+        if (c == "size") { W = num(i); H = num(i); target(); } else if (c == "place") { ox = num(i); oy = num(i); ppm = num(i); } else if (c == "bg") { for (float& v : bg) v = num(i); } else if (c == "cols") cols = num(i);
+        else if (c == "step") step(num(i)); else if (c == "shot") shots.push_back(grab()); else if (c == "act") e.play((int)num(i)); else if (c == "mood") { int m = num(i); float s = num(i), t = num(i); e.mood(m, s, t); }
+        else if (c == "look") { float x = num(i), y = num(i), s = num(i); e.look(x, y, s); } else if (c == "pat") e.pat(true, num(i)); else if (c == "unpat") e.pat(false, 0); else if (c == "grab") e.grab(true); else if (c == "drop") e.grab(false); else if (c == "shove") { float x = num(i), y = num(i); e.shove(x, y); }
+        else if (c == "shoes") e.shoes(num(i) > 0); else if (c == "say") e.speak(argv[++i], .1f); else if (c == "sleep") e.sleep(num(i) > 0); else if (c == "seed") e.seed((unsigned)num(i)); else if (c == "energy") e.energy(num(i)); else if (c == "morph") { int k = num(i); e.dbg[k] = num(i); } else if (c == "shadow") e.shadow(num(i)); else if (c == "tint") { float r = num(i), g = num(i), b2 = num(i); e.tint(r, g, b2); }
+        else if (c == "hit") { float x = num(i), y = num(i); printf("hit %.0f,%.0f = %d\n", x, y, e.hit(x, y)); }
+        else if (c == "cut") { grab(); std::vector<uint8_t> p(W * H * 4), o(W * H * 4); glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, p.data()); for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { const uint8_t* q = &p[((H - 1 - y) * W + x) * 4]; uint8_t* r = &o[(y * W + x) * 4]; for (int k = 0; k < 3; k++) r[k] = q[3] ? std::min(255, q[k] * 255 / q[3]) : 0; r[3] = q[3]; } stbi_write_png(out.c_str(), W, H, 4, o.data(), W * 4); }
+        else if (c == "film") { int N = num(i); float fps = num(i); for (int k = 0; k < N; k++) { step(1 / fps); auto o = grab(); char f[256]; snprintf(f, 256, "%s/%05d.png", out.c_str(), filmN++); stbi_write_png_compression_level = 1; stbi_write_png(f, W, H, 3, o.data(), W * 3); } }
+        else if (c == "bench") { int N = num(i); auto t0 = std::chrono::steady_clock::now(); for (int k = 0; k < N; k++) e.update(1 / 30.f); printf("update %.3f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / N); }
+        else { fprintf(stderr, "모르는 명령 %s\n", c.c_str()); return 1; } }
+    if (!shots.empty()) { int r = (shots.size() + cols - 1) / cols, C = std::min<int>(cols, shots.size()); std::vector<uint8_t> o(size_t(C * W) * r * H * 3, 255); for (size_t k = 0; k < shots.size(); k++) for (int y = 0; y < H; y++) memcpy(&o[((k / cols * H + y) * size_t(C * W) + k % cols * W) * 3], &shots[k][y * W * 3], W * 3); stbi_write_png(out.c_str(), C * W, r * H, 3, o.data(), C * W * 3); }
+    printf("gl error %x\n", glGetError()); return 0;
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">클로드짱</string>
+    <string name="wall_desc">쓰던 배경 사진 위에 클로드짱이 서 있는 움직이는 배경화면</string>
+    <string name="wall_place">클로드짱 자리 정하기</string>
+    <string name="sc_claude">Claude 열기</string>
+    <string name="sc_float">화면에 띄우기</string>
+    <string name="sc_float_long">화면에 띄우기 / 들여보내기</string>
+    <string name="sc_talk">말 걸기</string>
+</resources>

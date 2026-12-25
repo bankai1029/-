@@ -1,0 +1,86 @@
+// 동작 모음. t 는 초, w 는 섞는 정도(0~1). 조절값(Ctl)을 원하는 만큼 덮어쓰거나 더한다.
+#include "engine.h"
+#include <initializer_list>
+
+struct KF { float t, v; };
+static float key(float t, std::initializer_list<KF> k) {
+    const KF* a = k.begin(); if (t <= a->t) return a->v;
+    for (const KF* b = a + 1; b != k.end(); a = b, ++b) if (t < b->t) return mix(a->v, b->v, smooth(a->t, b->t, t));
+    return a->v;
+}
+template <class T> static void blendTo(T& a, const T& b, float w) { float* p = (float*)&a; const float* q = (const float*)&b; for (size_t i = 0; i < sizeof(T) / 4; i++) p[i] += (q[i] - p[i]) * w; }
+enum Fr { CHEST, HEAD, HIPS };
+struct Fingers { float th, ix, md, rg, lt; };
+constexpr Fingers OPEN{.05f, .04f, .04f, .05f, .07f}, SOFT{.2f, .22f, .26f, .3f, .34f}, FIST{.75f, .92f, .95f, .97f, .98f}, POINT{.75f, .02f, .95f, .97f, .98f};
+// 왼손 기준으로 적고 오른손이면 좌우를 뒤집는다
+static Arm ik(int s, float x, float y, float z, Fr f, V3 pole, float twist, float flex, float dev, Fingers c) {
+    float k = s ? -1.f : 1.f; Arm a{}; a.w = 1; a.x = k * x; a.y = y; a.z = z; a.fHead = f == HEAD; a.fHips = f == HIPS; a.px = k * pole.x; a.py = pole.y; a.pz = pole.z;
+    a.twist = twist; a.flex = flex; a.dev = dev; a.out = 5; a.up = 20; a.el = 70; a.c[0] = c.th; a.c[1] = c.ix; a.c[2] = c.md; a.c[3] = c.rg; a.c[4] = c.lt; return a;
+}
+static Arm ori(Arm a, int s, V3 f, V3 n) { float k = s ? -1.f : 1.f; a.ow = 1; a.fx = k * f.x; a.fy = f.y; a.fz = f.z; a.nx = k * n.x; a.ny = n.y; a.nz = n.z; return a; }
+static Arm hang(int s, float out, float up, float el, Fingers c) { Arm a = ik(s, 0, 1.2f, .2f, CHEST, {1, 0, -1}, 0, 0, 0, c); a.w = 0; a.out = out; a.up = up; a.el = el; return a; }
+static Arm hipFist(int s) { return ik(s, .178f, 1.175f, .012f, HIPS, {1, .1f, -.55f}, 0, 22, 0, FIST); }
+static Arm folded(int s) { return ik(s, .058f, s ? 1.098f : 1.080f, s ? .172f : .150f, HIPS, {1, -.15f, -.35f}, 0, 14, 0, SOFT); }
+
+static Arm restHand(int s) { return hang(s, -8, 4, 18, SOFT); }
+
+float Engine::duration(int a) {
+    static const float D[A_COUNT] = {0, 2.3f, .95f, 1.2f, 2.1f, 3.4f, 3.4f, 1.9f, 1.25f, 2.8f, 2.6f, 3.2f, 3.6f, 3.4f, 2.6f, 2.8f, 2.0f, 1.15f, 1.15f, 1.3f, 2.4f, 1.15f, 2.8f, 2.8f, 3.0f, 1.0f, 3.4f, 1.8f, 2.4f, 1.9f};
+    return a > 0 && a < A_COUNT ? D[a] : 0;
+}
+
+void Engine::action(Ctl& c, int act, float t, float w) {
+    float* m = c.m; auto arm = [&](int s, const Arm& a, float k = 1) { blendTo(c.a[s], a, w * k); }; // s: 0 왼손, 1 오른손
+    const int LF = 0, RT = 1; float wob = std::sin(t * 9);
+    switch (act) {
+    case A_WAVE: {
+        float v = std::sin(t * 13) * smooth(.25f, .5f, t) * smooth(2.2f, 1.8f, t); Arm a = ori(ik(RT, .262f, 1.490f, .150f, CHEST, {.8f, -1, -.3f}, 0, 0, 0, OPEN), RT, {.10f + .36f * v, 1, .05f}, {0, 0, 1}); a.x += -.016f * v; a.spread = .5f; arm(RT, a);
+        c.hdR += w * 5; m[MF_SMILE] += w * .32f; c.chYaw -= w * 3; break; }
+    case A_NOD: c.hdP += w * key(t, {{0, 0}, {.2f, 13}, {.42f, -1}, {.62f, 9}, {.9f, 0}}); c.nkP += w * key(t, {{0, 0}, {.22f, 5}, {.45f, 0}, {.64f, 3}, {.9f, 0}}); break;
+    case A_SHAKE: { float v = std::sin(t * 12.5f) * smooth(0, .12f, t) * smooth(1.15f, .7f, t); c.hdYaw += w * 15 * v; c.nkYaw += w * 5 * v; c.lid += w * .35f; break; }
+    case A_BOW: {
+        float b = key(t, {{0, 0}, {.55f, 1}, {1.15f, 1}, {1.8f, 0}}); arm(LF, folded(0)); arm(RT, folded(1)); c.hipP += w * 15 * b; c.hipZ -= w * .045f * b; c.spP += w * 9 * b; c.chP += w * 6 * b; c.nkP += w * 7 * b; c.hdP += w * 6 * b; c.lid += w * smooth(.3f, .8f, b); c.gazeW *= 1 - w * b; break; }
+    case A_LECTURE: {
+        float wag = std::sin(t * 7.5f) * smooth(.5f, .8f, t) * smooth(3.0f, 2.5f, t); Arm a = ori(ik(RT, .215f, 1.465f, .185f, CHEST, {.8f, -1, -.25f}, 0, 0, 0, POINT), RT, {-.02f + .14f * wag, 1, .08f}, {-.55f, 0, .8f}); a.y += .006f * wag; arm(RT, a); arm(LF, hipFist(0));
+        c.lid += w * smooth(.25f, .5f, t) * smooth(2.9f, 2.6f, t); c.hdP -= w * 5; c.hdR += w * 4; c.chP -= w * 2; c.gazeW *= 1 - w * .5f; m[MF_SMILE] += w * .10f; break; }
+    case A_THINK: {
+        Arm a = ori(ik(RT, .056f, 1.440f, .142f, HEAD, {1, -1.2f, -.1f}, 0, 0, 0, {.35f, .42f, .88f, .95f, .95f}), RT, {-.35f, .9f, -.18f}, {-.45f, -.1f, -.9f}); arm(RT, a); arm(LF, ik(0, -.100f, 1.235f, .165f, CHEST, {1, -.4f, .1f}, 0, 10, 0, SOFT));
+        c.hdR += w * -6; c.hdYaw += w * 7; c.gx += w * 7; c.gy -= w * 6; c.hdP -= w * 3; c.gazeW *= 1 - .7f * w; m[MF_U] += w * .22f; m[MF_FLAT] += w * .3f; break; }
+    case A_COUGH: {
+        float b = key(t, {{0, 0}, {.42f, 0}, {.50f, 1}, {.66f, .1f}, {.80f, 1}, {1.0f, 0}, {1.9f, 0}}); arm(RT, ori(ik(RT, .080f, 1.474f, .152f, HEAD, {1, -1.1f, -.1f}, 0, 0, 0, FIST), RT, {-.72f, .66f, -.05f}, {-.25f, -.25f, -1}));
+        c.lid += w * smooth(.15f, .35f, t) * smooth(1.5f, 1.2f, t); c.chP += w * (3 + 7 * b); c.hdP += w * (3 + 6 * b); c.shL += w * 5 * b; c.shR += w * 5 * b; c.hipY -= w * .006f * b; m[MF_SHY] += w * .28f * smooth(.2f, .5f, t); m[MF_O] += w * .4f * b; c.gx += w * -9 * smooth(1.2f, 1.45f, t); break; }
+    case A_STARTLE: {
+        float h = key(t, {{0, 0}, {.10f, 1}, {.28f, 0}}), k = smooth(1.2f, .75f, t); for (int s = 0; s < 2; s++) { arm(s, ori(ik(s, .205f, 1.365f, .175f, CHEST, {.9f, -1, -.4f}, 0, 0, 0, OPEN), s, {.18f, 1, .15f}, {-.1f, -.1f, 1}), k); c.f[s].y += w * .035f * h; c.f[s].pitch += w * 24 * h; c.a[s].spread += w * k; }
+        c.hipY += w * (.040f * h - .010f * k); c.hipZ -= w * .030f * k; c.spP -= w * 5 * k; c.shL += w * 9 * k; c.shR += w * 9 * k; m[MF_SURPRISE] += w * k; c.ahoge += w * 1.6f * k; c.hdP -= w * 3 * k; break; }
+    case A_SHY: {
+        float s2 = std::sin(t * 4.5f); for (int s = 0; s < 2; s++) arm(s, ori(ik(s, .106f, 1.446f, .078f, HEAD, {.8f, -1, .1f}, 0, 0, 0, {.1f, .12f, .14f, .18f, .24f}), s, {-.12f, 1, -.12f}, {-1, -.05f, -.22f})); m[MF_SHY] += w * .9f; c.hdP += w * 7; c.hdR += w * 5 * s2; c.hipYaw += w * 4 * s2; c.spR += w * 1.5f * s2; c.gazeW *= 1 - w; c.shL += w * 4; c.shR += w * 4; break; }
+    case A_ANNOYED: arm(LF, hipFist(0)); arm(RT, hipFist(1)); m[MF_ANNOYED] += w; c.spP += w * 6; c.chP += w * 3; c.hdP -= w * 6; c.hdR += w * 5; c.hipZ -= w * .02f; m[MF_U] += w * .25f * smooth(.3f, .6f, t); break;
+    case A_YAWN: {
+        float o = key(t, {{0, 0}, {.35f, .15f}, {.9f, 1}, {1.7f, 1}, {2.15f, 0}}); arm(RT, ori(ik(RT, .084f, 1.462f, .166f, HEAD, {1, -1.2f, -.1f}, 0, 0, 0, {.2f, .16f, .18f, .22f, .28f}), RT, {-.74f, .68f, -.02f}, {-.1f, -.1f, -1})); m[MF_A] += w * .85f * o; c.lid += w * smooth(.2f, .7f, o); c.hdP -= w * 9 * o; c.chP -= w * 4 * o; c.shL += w * 5 * o; c.shR += w * 5 * o;
+        float after = smooth(2.2f, 2.45f, t); m[MF_SHY] += w * .0f * after; c.gx += w * 10 * after; c.lid += w * .15f * after; c.ahoge += w * .5f * o; break; }
+    case A_STRETCH: {
+        float u = key(t, {{0, 0}, {.9f, 1}, {2.3f, 1}, {2.9f, 0}, {3.6f, 0}}); for (int s = 0; s < 2; s++) { arm(s, ik(s, .055f, 1.862f, -.010f, CHEST, {1, .2f, -.2f}, 0, -25, 0, SOFT), u); c.f[s].pitch += w * 17 * u; }
+        c.hipY += w * .030f * u; c.spP -= w * 5 * u; c.chP -= w * 6 * u; c.hdP -= w * 7 * u; c.lid += w * u; m[MF_I] += w * .35f * u; c.chR += w * 4 * std::sin(t * 2.2f) * u; c.spR += w * 4 * std::sin(t * 2.2f) * u; break; }
+    case A_WATCH: {
+        float up = smooth(2.15f, 1.9f, t); arm(LF, ori(ik(0, .055f, 1.290f, .245f, CHEST, {1, -.25f, -.1f}, 0, 0, 0, SOFT), 0, {-1, .12f, .12f}, {-.05f, -.9f, -.35f}), up); arm(RT, restHand(1), 1); c.hdP += w * 17 * up; c.nkP += w * 6 * up; c.gy += w * 7 * up; c.hdYaw += w * 5 * up; c.gazeW *= 1 - w * up;
+        float oh = smooth(1.15f, 1.25f, t) * smooth(2.1f, 1.8f, t); m[MF_SURPRISE] += w * .55f * oh; c.ahoge += w * oh; float af = smooth(2.2f, 2.5f, t); c.gx += w * -11 * af; c.hdYaw -= w * 9 * af; c.hdP -= w * 3 * af; m[MF_SHY] += 0; m[MF_FLAT] += w * .5f * af; c.lid += w * .15f * af; break; }
+    case A_HAIRPIN: { float f = std::sin(t * 11) * smooth(.4f, .7f, t) * smooth(2.0f, 1.6f, t); Arm a = ori(ik(0, .158f, 1.552f, .135f, HEAD, {1, -.9f, -.1f}, 0, 0, 0, {.35f, .3f, .35f, .5f, .6f}), 0, {-.52f + .06f * f, .85f, -.18f}, {-.62f, -.25f, -.75f}); a.x += .004f * f; arm(LF, a); c.hdR -= w * 7; c.hdYaw += w * 5; c.gx += w * 9; c.gy -= w * 5; c.gazeW *= 1 - .8f * w; break; }
+    case A_PRESENT: { Arm a = ori(ik(RT, .325f, 1.265f, .165f, CHEST, {.4f, -1, -.4f}, 0, 0, 0, OPEN), RT, {.85f, .18f, .42f}, {-.1f, 1, .35f}); a.spread = .3f; arm(RT, a); arm(LF, restHand(0), 1); c.hdYaw -= w * 12; c.gx -= w * 6; c.chYaw -= w * 4; m[MF_SMILE] += w * .18f; c.hdR += w * 3; break; }
+    case A_CHEER: { float h = key(t, {{0, 0}, {.22f, 0}, {.40f, 1}, {.60f, 0}}), u = key(t, {{0, 0}, {.22f, .1f}, {.42f, 1}, {1.15f, 1}, {1.5f, 0}, {2, 0}}); Arm a = ori(ik(RT, .190f, mix(1.33f, 1.56f, u), mix(.21f, .14f, u), CHEST, {.9f, -.8f, -.2f}, 0, 0, 0, FIST), RT, {-.05f, 1, .1f}, {-.8f, 0, .5f}); arm(RT, a); arm(LF, ik(0, .16f, 1.27f, .15f, CHEST, {1, -.3f, -.6f}, 0, 0, 0, FIST));
+        for (int s = 0; s < 2; s++) { c.f[s].y += w * .045f * h; c.f[s].pitch += w * 22 * h; } c.hipY += w * .055f * h; m[MF_SMILE] += w * .95f * smooth(1.6f, 1.2f, t); c.ahoge += w * h * 2; c.gx += w * -10 * smooth(1.45f, 1.7f, t); m[MF_SHY] += 0; break; }
+    case A_POKE_L: case A_POKE_R: { float k = act == A_POKE_L ? 1.f : -1.f, p = key(t, {{0, 0}, {.09f, 1}, {.30f, .75f}, {.8f, .5f}, {1.15f, 0}}); c.hdYaw -= w * k * 13 * p; c.hdR += w * k * 7 * p; c.nkYaw -= w * k * 4 * p; m[act == A_POKE_L ? MF_WINK_L : MF_WINK_R] += w * p; m[MF_ANNOYED] += w * .75f * p; m[MF_U] += w * .5f * p; c.gx += w * k * 9; break; }
+    case A_POKE_BELLY: { float p = key(t, {{0, 0}, {.10f, 1}, {.5f, .8f}, {1.3f, 0}}); c.hipZ -= w * .050f * p; c.spP += w * 13 * p; c.chP += w * 6 * p; c.hdP -= w * 9 * p; m[MF_SURPRISE] += w * .7f * key(t, {{0, 1}, {.5f, 1}, {.8f, 0}}); m[MF_ANNOYED] += w * .6f * smooth(.5f, .8f, t); for (int s = 0; s < 2; s++) arm(s, ik(s, .055f, 1.215f + (s ? .03f : 0), .165f, CHEST, {1, -.2f, -.3f}, 0, 20, 0, SOFT), p); c.ahoge += w * p; break; }
+    case A_REFUSE: { float b = key(t, {{0, 0}, {.25f, 1}, {2.4f, 1}}); Arm a = ori(ik(RT, .120f, 1.352f, .300f, CHEST, {1, -.9f, 0}, 0, 0, 0, OPEN), RT, {-.04f, 1, .05f}, {0, -.05f, 1}); a.spread = .25f; arm(RT, a); arm(LF, ik(0, -.060f, 1.330f, .150f, CHEST, {1, -.5f, .1f}, 0, 12, 0, SOFT)); c.hipZ -= w * .035f * b; c.spP -= w * 3; c.hdYaw += w * 10; c.gx -= w * 6; c.lid += w * smooth(.5f, .8f, t) * smooth(2.2f, 1.9f, t); m[MF_ANNOYED] += w * .8f; c.chYaw += w * 6; break; }
+    case A_HOP: { float h = key(t, {{0, 0}, {.14f, 1}, {.34f, 0}, {.40f, 0}, {.52f, .7f}, {.70f, 0}}); for (int s = 0; s < 2; s++) { c.f[s].y += w * .055f * h * (s ? 1 : .8f); c.f[s].pitch += w * 28 * h; arm(s, hang(s, 26, 18, 48, OPEN), smooth(1.1f, .7f, t)); } c.hipY += w * (.050f * h - .018f * smooth(.34f, .4f, t) * smooth(.8f, .5f, t)); c.gy += w * 8; c.hdP += w * 11; m[MF_SURPRISE] += w * .7f * smooth(1, .6f, t); c.ahoge += w * h * 1.5f; break; }
+    case A_COLD: { float sh = std::sin(t * 62) * .0016f + std::sin(t * 47) * .001f; arm(RT, ik(RT, -.085f, 1.335f, .165f, CHEST, {1, -.55f, .15f}, 0, 24, 0, SOFT)); arm(LF, ik(0, -.095f, 1.305f, .140f, CHEST, {1, -.55f, .15f}, 0, 24, 0, SOFT)); c.hipX += w * sh; c.shL += w * 8; c.shR += w * 8; c.spP += w * 5; c.hdP += w * 4; m[MF_I] += w * .45f; m[MF_SHY] += w * .18f; c.lid += w * .2f; for (int s = 0; s < 2; s++) { c.f[s].yaw *= 1 - w; c.f[s].x *= 1 - w; } break; }
+    case A_HOT: { float fl = std::sin(t * 17); Arm a = ori(ik(RT, .175f, 1.440f, .185f, CHEST, {1, -1, -.1f}, 0, 0, 0, OPEN), RT, {-.12f - .32f * fl, 1, .1f}, {-1, -.12f - .3f * fl, -.25f}); arm(RT, a); c.lid += w * .42f; m[MF_A] += w * .28f; m[MF_SHY] += w * .16f; c.hdP -= w * 4; c.hdR -= w * 5; c.spP += w * 3; break; }
+    case A_TIRED: { float b = key(t, {{0, 0}, {.8f, 1}, {2.2f, 1}, {3, 0}}); for (int s = 0; s < 2; s++) arm(s, hang(s, -6, 14, 12, SOFT)); c.spP += w * 12 * b; c.chP += w * 8 * b; c.nkP += w * 10 * b; c.hdP += w * 8 * b; c.lid += w * .6f; c.hipY -= w * .012f * b; m[MF_FLAT] += w * .6f; m[MF_O] += w * .3f * key(t, {{.8f, 0}, {1.2f, 1}, {1.9f, 0}}); c.shL -= w * 4 * b; c.shR -= w * 4 * b; break; }
+    case A_LAND: { float q = key(t, {{0, .3f}, {.13f, 1}, {.42f, -.15f}, {.62f, 0}, {1, 0}}); for (int s = 0; s < 2; s++) arm(s, hang(s, 24, 10, 34, OPEN), smooth(.95f, .3f, t)); c.hipY -= w * .080f * q; c.spP += w * 9 * q; c.hdP -= w * 5 * q; m[MF_SURPRISE] += w * .4f * smooth(.6f, .2f, t); c.lid += w * .8f * smooth(.0f, .1f, t) * smooth(.4f, .2f, t); break; }
+    case A_LOOK_AROUND: { float y = key(t, {{0, 0}, {.6f, -30}, {1.3f, -30}, {2.0f, 32}, {2.7f, 32}, {3.4f, 0}}); c.hdYaw += w * y * .6f; c.nkYaw += w * y * .25f; c.chYaw += w * y * .15f; c.gx += w * y * .3f; c.gazeW *= 1 - w; break; }
+    case A_HANDSHAKE: { float v = std::sin(t * 14) * smooth(.4f, .55f, t) * smooth(1.4f, 1.1f, t); arm(RT, ori(ik(RT, .110f, 1.205f + .018f * v, .330f, CHEST, {1, -.6f, -.5f}, 0, 0, 0, {.1f, .12f, .14f, .16f, .2f}), RT, {-.1f, .1f, 1}, {-1, .1f, 0})); c.spP += w * 3; c.hdP += w * 4; m[MF_SMILE] += w * .16f; break; }
+    case A_SALUTE: { // 처음엔 왼손을 올렸다가 아차 하고 오른손으로 바꿈
+        float a = key(t, {{0, 1}, {.72f, 1}, {.92f, 0}}), b = key(t, {{0, 0}, {.80f, 0}, {1.02f, 1}}); arm(LF, ori(ik(0, .172f, 1.572f, .105f, HEAD, {1, -.35f, -.3f}, 0, 0, 0, OPEN), 0, {-.62f, .78f, .02f}, {-.3f, -.35f, .9f}), a); arm(RT, ori(ik(RT, .172f, 1.572f, .105f, HEAD, {1, -.35f, -.3f}, 0, 0, 0, OPEN), RT, {-.62f, .78f, .02f}, {-.3f, -.35f, .9f}), b); m[MF_SURPRISE] += w * .5f * key(t, {{.45f, 0}, {.6f, 1}, {.95f, 0}}); c.gx += w * 9 * key(t, {{.4f, 0}, {.5f, 1}, {.85f, 0}}); c.chP -= w * 3; c.spP -= w * 1; break; }
+    case A_STUMBLE: { float r = key(t, {{0, 0}, {.22f, 1}, {.5f, -.55f}, {.75f, .2f}, {.95f, 0}}); c.hipR += w * 9 * r; c.spR += w * 7 * r; c.hipX += w * .05f * r; c.f[0].y += w * .10f * std::max(0.f, r); c.f[0].pitch += w * 20 * std::max(0.f, r); c.f[1].y += w * .07f * std::max(0.f, -r); float k = smooth(1.15f, .8f, t); arm(LF, hang(0, 46 + 20 * wob, 22, 40, OPEN), k); arm(RT, hang(1, 46 - 20 * wob, 22, 40, OPEN), k); m[MF_SURPRISE] += w * k; c.ahoge += w * k * 1.5f; float af = smooth(1.1f, 1.35f, t); c.lid += w * .9f * af * smooth(1.75f, 1.6f, t); break; }
+    default: break;
+    }
+}

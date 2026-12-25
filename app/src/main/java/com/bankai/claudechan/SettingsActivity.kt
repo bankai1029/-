@@ -1,0 +1,112 @@
+package com.bankai.claudechan
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+
+class SettingsActivity : Activity() {
+    private lateinit var p: Prefs
+    private lateinit var list: LinearLayout
+    private lateinit var scroll: ScrollView
+    private var wantFloat = false
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b); p = Prefs(this); full()
+        val root = col { setBackgroundColor(C.cream) }
+        val bar = row { setPadding(dp(8), dp(6), dp(16), dp(6)) }; bar.addView(icon(R.drawable.ic_back, C.ink, 12).apply { background = touchable(round(0, dp(23).toFloat()), dp(23).toFloat()); contentDescription = "뒤로"; setOnClickListener { finish() } }, lp(dp(46), dp(46))); bar.addView(text("설정", 20f, C.ink, true), lp(WRAP, WRAP) { leftMargin = dp(4) })
+        list = col { setPadding(dp(16), 0, dp(16), dp(24)) }; scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; addView(list) }
+        root.addView(bar, lp(MATCH, WRAP)); root.addView(scroll, lp(MATCH, 0, 1f)); setContentView(root)
+        root.setOnApplyWindowInsetsListener { _, i -> @Suppress("DEPRECATION") root.setPadding(0, i.systemWindowInsetTop, 0, 0); @Suppress("DEPRECATION") scroll.setPadding(0, 0, 0, i.systemWindowInsetBottom); i }
+    }
+
+    override fun onResume() {
+        super.onResume(); if (wantFloat && Settings.canDrawOverlays(this)) FloatService.start(this); wantFloat = false; list.postDelayed({ if (!isDestroyed) build() }, 60); build()
+        Sky.refresh(this) { if (!isDestroyed && it != null) build() }
+    }
+
+    private var card: LinearLayout? = null
+    private fun group(t: String, f: () -> Unit) {
+        list.addView(text(t, 13.5f, C.orange, true), lp(MATCH, WRAP) { topMargin = dp(if (list.childCount == 0) 8 else 24); leftMargin = dp(6); bottomMargin = dp(8) })
+        card = col { background = round(C.paper, dp(20).toFloat()); setPadding(0, dp(4), 0, dp(4)) }; f(); list.addView(card, lp(MATCH, WRAP))
+    }
+    private fun line(t: String, sub: String?, end: View?, f: (() -> Unit)?): LinearLayout {
+        val k = card!!; if (k.childCount > 0) k.addView(View(this).apply { setBackgroundColor(C.line) }, lp(MATCH, 1) { leftMargin = dp(18); rightMargin = dp(18) })
+        val r = row { minimumHeight = dp(56); setPadding(dp(18), dp(11), dp(16), dp(11)); if (f != null) { background = touchable(round(0, 0f), 0f); setOnClickListener { f() } } }
+        r.addView(col { addView(text(t, 15.5f)); if (!sub.isNullOrEmpty()) addView(text(sub, 13f, C.sub), lp(WRAP, WRAP) { topMargin = dp(3) }) }, lp(0, WRAP, 1f)); if (end != null) r.addView(end, lp(WRAP, WRAP) { leftMargin = dp(12) }); k.addView(r, lp(MATCH, WRAP)); return r
+    }
+    private fun nav(t: String, sub: String?, value: String = "", f: () -> Unit) = line(t, sub, row { if (value.isNotEmpty()) addView(text(value, 14f, C.sub), lp(WRAP, WRAP) { rightMargin = dp(4) }); addView(icon(R.drawable.ic_next, C.sub, 0), lp(dp(16), dp(16))) }, f)
+
+    @SuppressLint("UseSwitchCompatOrMaterialCode")
+    private fun toggle(t: String, sub: String?, v: Boolean, f: (Boolean) -> Unit) {
+        val s = Switch(this).apply { isChecked = v; thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(C.orange, 0xFFFFFFFF.toInt())); trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0xFFE9A88F.toInt(), 0xFFB9A99E.toInt())); isClickable = false; isFocusable = false; contentDescription = t }
+        line(t, sub, s) { s.isChecked = !s.isChecked; f(s.isChecked) }
+    }
+    private fun choice(t: String, sub: String?, names: List<String>, now: Int, f: (Int) -> Unit) {
+        val box = row { background = round(C.cream, dp(13).toFloat()); setPadding(dp(3), dp(3), dp(3), dp(3)) }; val vs = ArrayList<TextView>()
+        fun paint(k: Int) = vs.forEachIndexed { i, v -> v.isSelected = i == k; v.setTextColor(if (i == k) C.paper else C.sub); v.background = touchable(round(if (i == k) C.orange else 0, dp(11).toFloat()), dp(11).toFloat()) }
+        names.forEachIndexed { i, n -> val v = text(n, 13.5f, C.sub, true).apply { gravity = Gravity.CENTER; setOnClickListener { paint(i); f(i) } }; vs.add(v); box.addView(v, lp(0, dp(36), 1f)) }; paint(now)
+        val r = line(t, sub, null, null); r.orientation = LinearLayout.VERTICAL; r.gravity = Gravity.START; (r.getChildAt(0).layoutParams as LinearLayout.LayoutParams).apply { width = MATCH; height = WRAP; weight = 0f }; r.addView(box, lp(MATCH, WRAP) { topMargin = dp(10); bottomMargin = dp(3) })
+    }
+
+    private fun build() {
+        val y = scroll.scrollY; list.removeAllViews()
+        group("대화") {
+            nav("Gemini 키", if (p.key.isEmpty()) "넣으면 클로드짱과 대화할 수 있어요 (무료)" else "연결할 준비가 됐어요", if (p.key.isEmpty()) "없음" else "있음") { KeySheet(this) { build() }.apply { setOnDismissListener { build() } }.show() }
+            nav("나를 부르는 이름", null, p.nick.ifEmpty { "안 정함" }) { ask("나를 부르는 이름", "비워 두면 이름 없이 말해요.", "예: 반카이", p.nick) { p.nick = it; build() } }
+            nav("대화 기록", "최근 대화 60마디까지 이 폰에만 남아요") { HistorySheet(this).show() }
+        }
+        group("화면에 띄우기") {
+            toggle("다른 앱 위에 띄우기", "꾹 누르면 들어서 옮기고, 톡 누르면 메뉴가 나와요", FloatService.running) { on -> if (!on) FloatService.stop(this) else if (!FloatService.start(this)) { wantFloat = true; build(); overlaySheet(this) } }
+            val sub = text(name(p.size), 14f, C.sub); val r = line("크기", null, sub, null); r.orientation = LinearLayout.VERTICAL
+            r.removeAllViews(); r.addView(row { addView(text("크기", 15.5f), lp(0, WRAP, 1f)); addView(sub) }, lp(MATCH, WRAP))
+            r.addView(SeekBar(this).apply { max = 26; progress = (p.size - 140) / 10; progressTintList = ColorStateList.valueOf(C.orange); thumbTintList = ColorStateList.valueOf(C.orange); contentDescription = "크기"; setPadding(dp(10), dp(12), dp(10), dp(8)); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar, v: Int, u: Boolean) { if (u) { p.size = 140 + v * 10; sub.text = name(p.size); changed() } }; override fun onStartTrackingTouch(s: SeekBar) {}; override fun onStopTrackingTouch(s: SeekBar) {} }) }, lp(MATCH, WRAP))
+            choice("먼저 말 걸기", "충전, 배터리 부족 같은 알림도 여기에 따라요", listOf("안 함", "가끔", "자주"), p.chatty) { p.chatty = it }
+            toggle("가로 화면에서 숨기기", "영상이나 게임을 볼 때 비켜 줘요", p.hideLand) { p.hideLand = it; changed() }
+            toggle("폰을 켜면 자동으로 띄우기", null, p.boot) { p.boot = it }
+        }
+        group("배경화면") { nav("서는 자리와 뒤 사진", "움직이는 배경화면으로 세워 둬요") { startActivity(Intent(this, PlaceActivity::class.java)) } }
+        group("클로드짱") {
+            toggle("신발", null, p.shoes) { p.shoes = it; changed() }
+            choice("움직임", "부드러울수록 배터리를 더 써요", listOf("절전", "보통", "부드럽게"), p.motion) { p.motion = it; changed() }
+            toggle("만질 때 진동", null, p.vibrate) { p.vibrate = it }
+        }
+        group("날씨") {
+            val w = Sky.last(this); choice("날씨 이야기", "위치는 약 1km 단위로 뭉뚱그려 Open-Meteo에만 보내요", listOf("끔", "현재 위치", "도시"), p.weather) { pickWeather(it) }
+            if (p.weather != 0) nav(if (p.weather == 2) p.city.ifEmpty { "도시 정하기" } else "현재 위치", if (w != null) "지금 ${w.word}, ${Math.round(w.temp)}도" else if (p.hasSpot) "날씨를 불러오는 중이에요" else "아직 위치를 몰라요", if (p.weather == 2) "바꾸기" else "새로 고침") { pickWeather(p.weather) }
+        }
+        group("바로가기") { nav("메뉴에 넣을 앱", if (p.apps.isEmpty()) "자주 쓰는 앱을 클로드짱 옆에 둘 수 있어요" else p.apps.joinToString(", ") { Launch.name(this, it) }) { AppSheet(this) { build() }.show() } }
+        group("알아 두기") {
+            line("비공식 팬 앱", "Anthropic이 만든 앱이 아니며, 대화는 구글 Gemini가 만들어요. 답이 틀릴 수 있으니 중요한 건 꼭 확인해 주세요.", null, null)
+            line("도움받은 것들", "날씨 Open-Meteo.com (CC BY 4.0)\n아이콘 Phosphor Icons (MIT)\n발 모양 참고 MakeHuman (CC0)\n그림 읽기 stb_image (퍼블릭 도메인)", null) { Launch.web(this, "https://open-meteo.com/") }
+        }
+        list.addView(text("클로드짱 ${packageManager.getPackageInfo(packageName, 0).versionName}", 12.5f, C.sub).apply { gravity = Gravity.CENTER }, lp(MATCH, WRAP) { topMargin = dp(22) }); scroll.post { scroll.scrollTo(0, y) }
+    }
+
+    private fun name(v: Int) = when { v < 190 -> "작게"; v < 270 -> "보통"; v < 340 -> "크게"; else -> "아주 크게" }
+    private fun changed() { FloatService.inst?.settingsChanged() }
+
+    private fun ask(t: String, d: String, hint: String, v: String, done: (String) -> Unit) { val s = Sheet(this, t, d); val e = s.input(hint, v); s.button("저장", true) { done(e.text.toString()) }; s.show(); e.requestFocus() }
+
+    private fun pickWeather(k: Int) {
+        when (k) {
+            0 -> { p.weather = 0; Sky.forget(); build() }
+            1 -> if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 5) else locate()
+            2 -> ask("어느 도시인가요?", "날씨를 알려 줄 곳이에요.", "예: 서울", if (p.weather == 2) p.city else "") { n -> if (n.isNotBlank()) Sky.find(this, n) { r -> if (r == null) Toast.makeText(this, "‘$n’을 찾지 못했어요", Toast.LENGTH_SHORT).show() else { p.weather = 2; Sky.refresh(this, true) { if (!isDestroyed) build() } }; if (!isDestroyed) build() } else build() }
+        }
+    }
+    private fun locate() { p.weather = 1; build(); Sky.locate(this) { ok -> if (!ok) Toast.makeText(this, "위치를 알아내지 못했어요. 도시로 정해 주세요", Toast.LENGTH_LONG).show(); Sky.forget(); Sky.refresh(this, true) { if (!isDestroyed) build() } } }
+    override fun onRequestPermissionsResult(r: Int, n: Array<String>, g: IntArray) { if (r == 5) { if (g.firstOrNull() == PackageManager.PERMISSION_GRANTED) locate() else { Toast.makeText(this, "위치 권한이 없어서 도시로 정해야 해요", Toast.LENGTH_SHORT).show(); build() } } }
+}

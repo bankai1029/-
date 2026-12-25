@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="claude" android:enabled="true" android:icon="@drawable/sc_open" android:shortcutShortLabel="@string/sc_claude">
+        <intent android:action="com.bankai.claudechan.CLAUDE" android:targetPackage="com.bankai.claudechan" android:targetClass="com.bankai.claudechan.ShortcutActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="float" android:enabled="true" android:icon="@drawable/sc_float" android:shortcutShortLabel="@string/sc_float" android:shortcutLongLabel="@string/sc_float_long">
+        <intent android:action="com.bankai.claudechan.FLOAT" android:targetPackage="com.bankai.claudechan" android:targetClass="com.bankai.claudechan.ShortcutActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="talk" android:enabled="true" android:icon="@drawable/sc_chat" android:shortcutShortLabel="@string/sc_talk">
+        <intent android:action="com.bankai.claudechan.TALK" android:targetPackage="com.bankai.claudechan" android:targetClass="com.bankai.claudechan.MainActivity" />
+    </shortcut>
+</shortcuts>

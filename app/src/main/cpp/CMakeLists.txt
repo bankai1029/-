@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(chara CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_library(chara SHARED render.cpp rig.cpp act.cpp jni.cpp)
+target_compile_options(chara PRIVATE -O2 -ffast-math -fvisibility=hidden -Wall -Wno-unused-value -Wno-misleading-indentation)
+target_link_options(chara PRIVATE -Wl,--gc-sections -Wl,-z,max-page-size=16384)
+target_link_libraries(chara GLESv3 android log jnigraphics)
