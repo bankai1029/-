@@ -9,7 +9,7 @@ object Native {
 
     @JvmStatic external fun create(am: AssetManager): Long
     @JvmStatic external fun destroy(h: Long)
-    @JvmStatic external fun glInit(h: Long, maxTex: Int)
+    @JvmStatic external fun glInit(h: Long, maxTex: Int): Boolean
     @JvmStatic external fun glFree(h: Long)
     @JvmStatic external fun frame(h: Long, w: Int, hh: Int, ox: Float, oy: Float, ppm: Float, dt: Float)
     @JvmStatic external fun cmd(h: Long, op: Int, a: Float, b: Float, c: Float)

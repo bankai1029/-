@@ -115,7 +115,8 @@ class MainActivity : Activity(), Body {
             v.setPadding(0, 0, 0, 0); q.addView(v, lp(dp(20), dp(20))); q.addView(text(n, 14f, if (main) C.paper else C.ink, true).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, lp(WRAP, WRAP) { leftMargin = dp(8) }); side.addView(q, lp(WRAP, dp(44)) { topMargin = dp(9) })
         }
         val apps = row(); p.apps.take(4).forEach { a -> Launch.icon(this, a)?.let { d -> apps.addView(ImageView(this).apply { setImageDrawable(d); val x = dp(8); setPadding(x, x, x, x); background = touchable(round(0xF2FFFCF7.toInt(), r), r); contentDescription = Launch.name(this@MainActivity, a); setOnClickListener { brain.openApp(a) } }, lp(dp(44), dp(44)) { leftMargin = dp(7) }) } }
-        if (apps.childCount > 0) side.addView(apps) else pill(icon(R.drawable.ic_add, C.sub), "앱 추가", false) { AppSheet(this) { buildSide() }.show() }
+        if (apps.childCount in 1..3) apps.addView(icon(R.drawable.ic_add, C.sub, 13).apply { background = touchable(round(0x99FFFCF7.toInt(), r), r); contentDescription = "앱 추가"; setOnClickListener { AppSheet(this@MainActivity) { buildSide() }.show() } }, lp(dp(44), dp(44)) { leftMargin = dp(7) })
+        if (apps.childCount > 0) side.addView(apps, lp(WRAP, WRAP)) else pill(icon(R.drawable.ic_add, C.sub), "앱 추가", false) { AppSheet(this) { buildSide() }.show() }
         pill(icon(R.drawable.ic_shoe), if (p.shoes) "신발 벗기" else "신발 신기", false) { brain.toggleShoes(); buildSide() }
         pill(icon(R.drawable.ic_wall), "배경화면", false) { startActivity(Intent(this, PlaceActivity::class.java)) }
         pill(icon(R.drawable.ic_float), if (FloatService.running) "띄우기 끄기" else "화면에 띄우기", false) { toggleFloat() }

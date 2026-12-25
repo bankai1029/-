@@ -64,7 +64,7 @@ jobs:
       - name: 눌러 보기
         run: |
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none > emu.log 2>&1 &
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"; python3 -m pip install -q --break-system-packages pillow
           python3 tools/emu_test.py out/claudechan.apk shots || { tail -30 emu.log; exit 1; }
       - uses: actions/upload-artifact@v6
         if: always()

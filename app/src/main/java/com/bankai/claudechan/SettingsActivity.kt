@@ -1,7 +1,6 @@
 package com.bankai.claudechan
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,7 +12,6 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 
@@ -49,10 +47,10 @@ class SettingsActivity : Activity() {
     }
     private fun nav(t: String, sub: String?, value: String = "", f: () -> Unit) = line(t, sub, row { if (value.isNotEmpty()) addView(text(value, 14f, C.sub), lp(WRAP, WRAP) { rightMargin = dp(4) }); addView(icon(R.drawable.ic_next, C.sub, 0), lp(dp(16), dp(16))) }, f)
 
-    @SuppressLint("UseSwitchCompatOrMaterialCode")
     private fun toggle(t: String, sub: String?, v: Boolean, f: (Boolean) -> Unit) {
-        val s = Switch(this).apply { isChecked = v; thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(C.orange, 0xFFFFFFFF.toInt())); trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0xFFE9A88F.toInt(), 0xFFB9A99E.toInt())); isClickable = false; isFocusable = false; contentDescription = t }
-        line(t, sub, s) { s.isChecked = !s.isChecked; f(s.isChecked) }
+        val s = Toggle(this, v); lateinit var r: LinearLayout
+        fun tell() { if (android.os.Build.VERSION.SDK_INT >= 30) r.stateDescription = if (s.on) "켜짐" else "꺼짐" }
+        r = line(t, sub, s) { s.on = !s.on; tell(); f(s.on) }; tell()
     }
     private fun choice(t: String, sub: String?, names: List<String>, now: Int, f: (Int) -> Unit) {
         val box = row { background = round(C.cream, dp(13).toFloat()); setPadding(dp(3), dp(3), dp(3), dp(3)) }; val vs = ArrayList<TextView>()
@@ -69,7 +67,7 @@ class SettingsActivity : Activity() {
             nav("대화 기록", "최근 대화 60마디까지 이 폰에만 남아요") { HistorySheet(this).show() }
         }
         group("화면에 띄우기") {
-            toggle("다른 앱 위에 띄우기", "꾹 누르면 들어서 옮기고, 톡 누르면 메뉴가 나와요", FloatService.running) { on -> if (!on) FloatService.stop(this) else if (!FloatService.start(this)) { wantFloat = true; build(); overlaySheet(this) } }
+            toggle("다른 앱 위에 띄우기", "꾹 눌러 옮기고, 톡 누르면 메뉴가 나와요", FloatService.running) { on -> if (!on) FloatService.stop(this) else if (!FloatService.start(this)) { wantFloat = true; build(); overlaySheet(this) } }
             val sub = text(name(p.size), 14f, C.sub); val r = line("크기", null, sub, null); r.orientation = LinearLayout.VERTICAL
             r.removeAllViews(); r.addView(row { addView(text("크기", 15.5f), lp(0, WRAP, 1f)); addView(sub) }, lp(MATCH, WRAP))
             r.addView(SeekBar(this).apply { max = 26; progress = (p.size - 140) / 10; progressTintList = ColorStateList.valueOf(C.orange); thumbTintList = ColorStateList.valueOf(C.orange); contentDescription = "크기"; setPadding(dp(10), dp(12), dp(10), dp(8)); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar, v: Int, u: Boolean) { if (u) { p.size = 140 + v * 10; sub.text = name(p.size); changed() } }; override fun onStartTrackingTouch(s: SeekBar) {}; override fun onStopTrackingTouch(s: SeekBar) {} }) }, lp(MATCH, WRAP))

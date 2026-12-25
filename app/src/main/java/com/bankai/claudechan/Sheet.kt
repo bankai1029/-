@@ -46,7 +46,7 @@ open class Sheet(c: Context, title: String, body: String? = null, scroll: Boolea
         box.addView(b, lp(MATCH, c.dp(50)) { topMargin = c.dp(if (main) 18 else 8) }); return b
     }
     fun input(hint: String, value: String, type: Int = InputType.TYPE_CLASS_TEXT): EditText {
-        val c = context; val e = c.field(hint).apply { inputType = type; imeOptions = EditorInfo.IME_ACTION_DONE; maxLines = 1; setText(value); setSelection(text.length); background = round(C.cream, dp(14).toFloat(), C.line, dp(1)); setPadding(dp(16), dp(13), dp(16), dp(13)) }
+        val c = context; val e = c.field(hint).apply { inputType = type; typeface = android.graphics.Typeface.DEFAULT; imeOptions = EditorInfo.IME_ACTION_DONE; maxLines = 1; setText(value); setSelection(text.length); background = round(C.cream, dp(14).toFloat(), C.line, dp(1)); setPadding(dp(16), dp(13), dp(16), dp(13)) }
         box.addView(e, lp(MATCH, WRAP) { topMargin = c.dp(16) }); return e
     }
     fun note(t: String): TextView { val v = context.text(t, 13f, C.sub); box.addView(v, lp(MATCH, WRAP) { topMargin = context.dp(12) }); return v }

@@ -129,7 +129,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
             val e = egl ?: Egl(smooth).also { egl = it }
             if (!s.isValid || !e.attach(s)) return false
             if (!glOk) {
-                Native.glInit(nat, maxTex); glOk = true
+                val ok = Native.glInit(nat, maxTex); glOk = true; if (!ok) { failed = true; return false }
                 onReady?.invoke(nat)
                 waiting.forEach { it(nat) }; waiting.clear()
             }

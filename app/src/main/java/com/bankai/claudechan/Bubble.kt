@@ -83,13 +83,24 @@ class BubbleView(ctx: Context, private val maxW: Int) : View(ctx) {
     override fun onMeasure(ws: Int, hs: Int) {
         val side = if (tail == 0) 0 else tw; val under = if (tail == 0) tw else 0; val lim = min(maxW, if (MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED) maxW else MeasureSpec.getSize(ws))
         if (thinking || span == null) { setMeasuredDimension(px * 2 + dp(34) + side + dp(3), py * 2 + dp(12) + under + dp(4)); return }
-        val inner = lim - px * 2 - side - dp(3); val s = span!!
-        val want = min(inner, ceil(Layout.getDesiredWidth(s, tp)).toInt() + 1).coerceAtLeast(dp(20))
+        val inner = lim - px * 2 - side - dp(3); val t = speech!!.text
+        val want = min(inner, ceil(Layout.getDesiredWidth(t, tp)).toInt() + 1).coerceAtLeast(dp(20)); var s = SpannableString(fit(t, want))
         var l = build(s, want)
         // 마지막 줄에 한두 글자만 남지 않게 폭을 조금 줄여 고르게
-        if (l.lineCount in 2..6) { var w = want; while (w > inner * .6f) { val c = build(s, w - dp(6)); if (c.lineCount > l.lineCount) break; l = c; w -= dp(6) } }
-        lay = l; val hText = l.getLineBottom(min(l.lineCount, lines) - 1)
+        if (l.lineCount in 2..7) { var w = want; while (w > inner * .6f) { val s2 = SpannableString(fit(t, w - dp(5))); val c = build(s2, w - dp(5)); if (c.lineCount > l.lineCount) break; l = c; s = s2; w -= dp(5) } }
+        lay = l; span = s; val hText = l.getLineBottom(min(l.lineCount, lines) - 1)
         setMeasuredDimension(l.width + px * 2 + side + dp(3), hText + py * 2 + under + dp(4))
+    }
+
+    /** 낱말 중간에서 줄이 끊기지 않게, 폭에 맞춰 띄어쓰기를 줄바꿈으로 바꿈 (글자 수는 그대로) */
+    private fun fit(t: String, w: Int): String {
+        val o = StringBuilder(t); var start = 0; var gap = -1
+        for (i in 0..t.length) {
+            val c = if (i == t.length) ' ' else t[i]; if (c != ' ' && c != '\n') continue
+            if (gap >= start && tp.measureText(t, start, i) > w) { o.setCharAt(gap, '\n'); start = gap + 1 }
+            if (c == '\n') { start = i + 1; gap = -1 } else gap = i
+        }
+        return o.toString()
     }
 
     private fun build(s: CharSequence, w: Int) = StaticLayout.Builder.obtain(s, 0, s.length, tp, w).setLineSpacing(0f, 1.16f).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build()

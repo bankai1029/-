@@ -2,7 +2,9 @@ package com.bankai.claudechan
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -29,6 +31,7 @@ fun touchable(bg: Drawable, r: Float, tint: Int = 0x22D8663F) = RippleDrawable(C
 
 fun Context.text(s: CharSequence, size: Float, color: Int = C.ink, bold: Boolean = false) = TextView(this).apply {
     text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(color); includeFontPadding = false; if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setLineSpacing(0f, 1.18f)
+    if (android.os.Build.VERSION.SDK_INT >= 33) setLineBreakWordStyle(android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE)
 }
 fun Context.icon(res: Int, color: Int = C.ink, pad: Int = 10) = ImageView(this).apply { setImageResource(res); if (color != 0) imageTintList = ColorStateList.valueOf(color); val p = dp(pad); setPadding(p, p, p, p); scaleType = ImageView.ScaleType.FIT_CENTER }
 fun Context.col(f: LinearLayout.() -> Unit = {}) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; f() }
@@ -36,3 +39,18 @@ fun Context.row(f: LinearLayout.() -> Unit = {}) = LinearLayout(this).apply { or
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 fun lp(w: Int, h: Int, weight: Float = 0f, f: LinearLayout.LayoutParams.() -> Unit = {}) = LinearLayout.LayoutParams(w, h, weight).apply(f)
+
+
+/** 켜고 끄는 스위치 모양 */
+class Toggle(c: Context, on: Boolean) : View(c) {
+    var on = on
+        set(v) { if (field != v) { field = v; if (isLaidOut) android.animation.ValueAnimator.ofFloat(at, if (v) 1f else 0f).apply { duration = 140; addUpdateListener { at = it.animatedValue as Float; invalidate() }; start() } else { at = if (v) 1f else 0f; invalidate() } } }
+    private var at = if (on) 1f else 0f
+    private val pt = Paint(Paint.ANTI_ALIAS_FLAG)
+    private fun mix(a: Int, b: Int, t: Float) = Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(dp(46), dp(27))
+    override fun onDraw(c: Canvas) {
+        val h = height.toFloat(); val r = h / 2; pt.color = mix(Color.parseColor("#CDBFB3"), C.orange, at); c.drawRoundRect(0f, 0f, width.toFloat(), h, r, r, pt)
+        pt.color = Color.WHITE; c.drawCircle(r + (width - h) * at, r, r - dp(3), pt)
+    }
+}

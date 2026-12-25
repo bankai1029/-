@@ -17,7 +17,7 @@ FN(jlong, create)(JNIEnv* env, jobject, jobject am) {
     b->e.seed((unsigned)time(nullptr)); return (jlong)b;
 }
 FN(void, destroy)(JNIEnv* env, jobject, jlong h) { if (!h) return; auto* b = (Box*)h; env->DeleteGlobalRef(b->am); delete b; }
-FN(void, glInit)(JNIEnv*, jobject, jlong h, jint maxTex) { E->glInit(maxTex); }
+FN(jboolean, glInit)(JNIEnv*, jobject, jlong h, jint maxTex) { return E->glInit(maxTex); }
 FN(void, glFree)(JNIEnv*, jobject, jlong h) { E->glFree(); }
 FN(void, frame)(JNIEnv*, jobject, jlong h, jint w, jint hh, jfloat ox, jfloat oy, jfloat ppm, jfloat dt) {
     E->resize(w, hh); E->place(ox, oy, ppm); E->update(dt); E->draw(true);

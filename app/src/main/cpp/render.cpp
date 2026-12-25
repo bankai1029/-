@@ -26,12 +26,12 @@ static const char* VS = R"(#version 300 es
 precision highp float;
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aUV;
 layout(location=3) in uvec4 aJ; layout(location=4) in vec4 aW; layout(location=5) in vec3 aD;
-layout(std140) uniform Bones { vec4 b[354]; };
+uniform highp sampler2D uB; // 뼈 행렬(뼈마다 3칸). 유니폼 개수 제한이 기기마다 달라서 텍스처로 넘긴다
 uniform mat4 uVP; uniform float uGrow; uniform vec3 uEye;
 out vec2 vUV; out vec3 vN; out vec3 vV;
 void main() {
   vec4 r0 = vec4(0.), r1 = vec4(0.), r2 = vec4(0.);
-  for (int i = 0; i < 4; i++) { int k = int(aJ[i]) * 3; float w = aW[i]; r0 += b[k] * w; r1 += b[k + 1] * w; r2 += b[k + 2] * w; }
+  for (int i = 0; i < 4; i++) { int k = int(aJ[i]) * 3; float w = aW[i]; r0 += texelFetch(uB, ivec2(k, 0), 0) * w; r1 += texelFetch(uB, ivec2(k + 1, 0), 0) * w; r2 += texelFetch(uB, ivec2(k + 2, 0), 0) * w; }
   vec4 p = vec4(aP + aD, 1.);
   vec3 q = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
   vN = normalize(vec3(dot(r0.xyz, aN.xyz), dot(r1.xyz, aN.xyz), dot(r2.xyz, aN.xyz)));
@@ -65,6 +65,7 @@ void main() {
 }
 )";
 
+static bool good = true; // 셰이더가 모두 만들어졌는지
 static unsigned program(const char* v, const char* f) {
     unsigned p = glCreateProgram();
     for (int i = 0; i < 2; i++) {
@@ -74,7 +75,7 @@ static unsigned program(const char* v, const char* f) {
         glAttachShader(p, s); glDeleteShader(s);
     }
     glLinkProgram(p); int ok; glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (!ok) { char b[1024]; glGetProgramInfoLog(p, 1024, nullptr, b); LOGE("link: %s", b); }
+    if (!ok) { good = false; char b[1024]; glGetProgramInfoLog(p, 1024, nullptr, b); LOGE("link: %s", b); }
     return p;
 }
 
@@ -140,13 +141,15 @@ static Tex toGl(Img im) {
     stbi_image_free(im.p); return t;
 }
 
-void Engine::glInit(int maxTex) {
-    maxTex_ = maxTex; prog = program(VS, FS); quad = program(QVS, QFS);
+bool Engine::glInit(int maxTex) {
+    good = true; maxTex_ = maxTex; prog = program(VS, FS); quad = program(QVS, QFS);
     uVP = glGetUniformLocation(prog, "uVP"); uTex = glGetUniformLocation(prog, "uTex"); uCol = glGetUniformLocation(prog, "uCol"); uMode = glGetUniformLocation(prog, "uMode");
     uGrow = glGetUniformLocation(prog, "uGrow"); uTint = glGetUniformLocation(prog, "uTint"); uEye = glGetUniformLocation(prog, "uEye");
     qRect = glGetUniformLocation(quad, "uRect"); qUV = glGetUniformLocation(quad, "uUV"); qA = glGetUniformLocation(quad, "uA"); qMode = glGetUniformLocation(quad, "uMode");
-    glUniformBlockBinding(prog, glGetUniformBlockIndex(prog, "Bones"), 0);
-    glGenBuffers(1, &ubo); glBindBuffer(GL_UNIFORM_BUFFER, ubo); glBufferData(GL_UNIFORM_BUFFER, 354 * 16, nullptr, GL_DYNAMIC_DRAW);
+    glUseProgram(prog); glUniform1i(glGetUniformLocation(prog, "uB"), 1); glUniform1i(uTex, 0);
+    glGenTextures(1, &btex); glBindTexture(GL_TEXTURE_2D, btex); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, BONE_COUNT * 3, 1, 0, GL_RGBA, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glGenVertexArrays(1, &qvao);
     for (auto& m : mesh) {
         glGenVertexArrays(1, &m.vao); glBindVertexArray(m.vao);
@@ -170,7 +173,7 @@ void Engine::glInit(int maxTex) {
     std::vector<std::thread> th; for (int k = 0; k < 4; k++) th.emplace_back([&, k] { for (int i = k; i < nt; i += 4) if (!skip[i]) im[i] = decode(raw[i], maxTex); });
     for (auto& t : th) t.join();
     for (int i = 0; i < nt; i++) if (!skip[i]) tex[i] = toGl(im[i]);
-    gl = true; morphDirty = true;
+    gl = true; morphDirty = true; return good;
 }
 
 void Engine::glFree() {
@@ -178,7 +181,7 @@ void Engine::glFree() {
     for (auto& m : mesh) { glDeleteVertexArrays(1, &m.vao); unsigned b[3] = {m.vbo, m.ibo, m.dbo}; glDeleteBuffers(3, b); m.vao = m.vbo = m.ibo = m.dbo = 0; }
     for (auto& t : tex) if (t.id) glDeleteTextures(1, &t.id); tex.clear();
     for (auto& s : spr) if (s.t.id) { glDeleteTextures(1, &s.t.id); s = {}; }
-    glDeleteProgram(prog); glDeleteProgram(quad); glDeleteBuffers(1, &ubo); glDeleteVertexArrays(1, &qvao);
+    glDeleteProgram(prog); glDeleteProgram(quad); glDeleteTextures(1, &btex); glDeleteVertexArrays(1, &qvao);
 }
 
 void Engine::setSprite(int k, int w, int h, const uint8_t* px) {
@@ -240,8 +243,8 @@ void Engine::draw(bool clear) {
         V3 X = rot(g[i], {1, 0, 0}), Y = rot(g[i], {0, 1, 0}), Z = rot(g[i], {0, 0, 1}), t = pos[i] - rot(g[i], rest[i]); float* o = bm + i * 12;
         o[0] = X.x; o[1] = Y.x; o[2] = Z.x; o[3] = t.x; o[4] = X.y; o[5] = Y.y; o[6] = Z.y; o[7] = t.y; o[8] = X.z; o[9] = Y.z; o[10] = Z.z; o[11] = t.z;
     }
-    glBindBuffer(GL_UNIFORM_BUFFER, ubo); glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof bm, bm); glBindBufferBase(GL_UNIFORM_BUFFER, 0, ubo);
-    glUseProgram(prog); float vp[16]; matrices(vp); glUniformMatrix4fv(uVP, 1, 0, vp); glUniform3f(uEye, 0, EYE_Y, CAM); glUniform3fv(uTint, 1, tint_); glUniform1i(uTex, 0);
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, btex); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, BONE_COUNT * 3, 1, GL_RGBA, GL_FLOAT, bm); glActiveTexture(GL_TEXTURE0);
+    glUseProgram(prog); float vp[16]; matrices(vp); glUniformMatrix4fv(uVP, 1, 0, vp); glUniform3f(uEye, 0, EYE_Y, CAM); glUniform3fv(uTint, 1, tint_);
     glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
     float grow = clamp(.92f / ppm_ - .0008f, 0, .0020f);           // 작게 띄워도 선이 1px 정도는 되게
     for (auto& m : mesh) {

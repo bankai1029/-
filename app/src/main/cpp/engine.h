@@ -38,7 +38,7 @@ struct Sprite { Tex t; float x = 0, y = 0, w = 0, h = 0, a = 0, u0 = 0, v0 = 0, 
 class Engine {
 public:
     bool load(const Reader& r);
-    void glInit(int maxTex);
+    bool glInit(int maxTex);                         // 그릴 준비. 셰이더를 못 쓰는 기기면 false
     void glFree();
     void resize(int w, int h) { W = w; H = h; }
     // 발이 놓일 화면 위치(왼쪽 아래 기준 px)와 1m 당 px
@@ -92,7 +92,7 @@ private:
     Reader rd; std::vector<Mesh> mesh; std::vector<std::string> texName; std::vector<Tex> tex; int maxTex_ = 4096; bool gl = false;
     int parent[BONE_COUNT]; V3 rest[BONE_COUNT], pos[BONE_COUNT]; Q n[BONE_COUNT], g[BONE_COUNT];
     std::vector<Spring> sp;
-    unsigned prog = 0, quad = 0, ubo = 0; int uVP, uTex, uCol, uMode, uGrow, uTint, uEye, qRect, qUV, qA, qMode; unsigned qvao = 0;
+    unsigned prog = 0, quad = 0, btex = 0; int uVP, uTex, uCol, uMode, uGrow, uTint, uEye, qRect, qUV, qA, qMode; unsigned qvao = 0;
     int W = 1, H = 1; float ox_ = 0, oy_ = 0, ppm_ = 100; bool shoes_ = true; float shoe_ = 1; float tint_[3] = {1, 1, 1}, shadow_ = .28f;
     float time = 0, energy_ = 1, en_ = 1; Rng rng;
     Ctl cur{}; float mw_[MORPH_COUNT] = {}; bool morphDirty = true;

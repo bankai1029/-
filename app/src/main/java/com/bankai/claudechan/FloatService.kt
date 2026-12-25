@@ -165,7 +165,7 @@ class FloatService : Service(), Body, Toucher.Callback {
     private fun apply(update: Boolean = true) {
         val half = Math.round((if (big) WIDE else SLIM) * m); val top = Math.round((if (big) HIGH else TALL) * m); val under = Math.round(UNDER * m)
         vp.width = half * 2; vp.height = top + under; vp.x = Math.round(footX) - half; vp.y = Math.round(footY) - top; body(half, top)
-        if (update && box.isAttachedToWindow) wm.updateViewLayout(box, vp)
+        if (update && box.parent != null) wm.updateViewLayout(box, vp)
     }
     private val shrink = Runnable { if (!acting && !dragging && big) { big = false; apply() } }
     private fun grow() { h.removeCallbacks(shrink); if (acting || dragging) { if (!big) { big = true; apply() } } else h.postDelayed(shrink, 550) }
@@ -222,7 +222,7 @@ class FloatService : Service(), Body, Toucher.Callback {
 
     private fun ensureBubble(): BubbleView = bub ?: BubbleView(ui, dp(232)).also { b ->
         b.setOnClickListener { if (!b.hurry()) { if (p.key.isEmpty()) openSettings() else openInput() } }
-        bp = params(WRAP, WRAP, 0); b.visibility = View.GONE; wm.addView(b, bp); bub = b
+        bp = params(WRAP, WRAP, 0).apply { title = "클로드짱 말풍선" }; b.visibility = View.GONE; wm.addView(b, bp); bub = b
     }
 
     /** 말풍선과 메뉴를 머리 옆에 맞춤 */
@@ -235,14 +235,14 @@ class FloatService : Service(), Body, Toucher.Callback {
             val bw = b.measuredWidth; val bh = b.measuredHeight; val top = dp(30)
             if (side) { q.x = (if (right) hx + r * 1.08f else hx - r * 1.08f - bw).toInt(); q.y = (hy - bh * .5f).toInt().coerceIn(top, (s.y - bh - dp(8)).coerceAtLeast(top)); b.tailAt = ((hy - q.y) / bh).coerceIn(.12f, .88f) }
             else { q.x = (hx - bw / 2f).toInt().coerceIn(dp(6), (s.x - bw - dp(6)).coerceAtLeast(dp(6))); q.y = (hy - r * 1.2f - bh).toInt().coerceAtLeast(top); b.tailAt = ((hx - q.x) / bw).coerceIn(.1f, .9f) }
-            q.width = bw; q.height = bh; b.invalidate(); if (b.isAttachedToWindow) wm.updateViewLayout(b, q); if (side) bottom = maxOf(bottom, (q.y + bh).toFloat())
+            q.width = bw; q.height = bh; b.invalidate(); if (b.parent != null) wm.updateViewLayout(b, q); if (side) bottom = maxOf(bottom, (q.y + bh).toFloat())
         }
         val m = menu; val mq = mp
         if (m != null && mq != null) {
             // 아래쪽 자리가 좁으면 옆으로 넓게 펼침
             val low = s.y - dp(28); val rows = ((low - bottom - dp(6)) / dp(42)).toInt().coerceIn(2, 5); m.columnCount = (m.childCount + rows - 1) / rows
             m.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); val g = .32f * this.m
-            mq.x = (if (right) hx + g else hx - g - m.measuredWidth).toInt(); mq.y = (bottom + dp(6)).toInt().coerceIn(dp(30), (low - m.measuredHeight).coerceAtLeast(dp(30))); if (m.isAttachedToWindow) wm.updateViewLayout(m, mq)
+            mq.x = (if (right) hx + g else hx - g - m.measuredWidth).toInt(); mq.y = (bottom + dp(6)).toInt().coerceIn(dp(30), (low - m.measuredHeight).coerceAtLeast(dp(30))); if (m.parent != null) wm.updateViewLayout(m, mq)
         }
     }
 
@@ -264,7 +264,7 @@ class FloatService : Service(), Body, Toucher.Callback {
         val g = GridLayout(ui).apply { background = round(C.paper, dp(24).toFloat(), C.deep, dp(2)); setPadding(dp(4), dp(4), dp(4), dp(4)); alpha = 0f; animate().alpha(1f).setDuration(130).start() }
         for ((v, n, f) in items) { v.contentDescription = n; v.tooltipText = n; v.background = touchable(round(0, dp(20).toFloat()), dp(20).toFloat()); v.setOnClickListener { closeMenu(); f() }; g.addView(v, GridLayout.LayoutParams().apply { width = dp(42); height = dp(42) }) }
         g.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeMenu(); false }
-        mp = params(WRAP, WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH); menu = g; follow(); wm.addView(g, mp)
+        mp = params(WRAP, WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH).apply { title = "클로드짱 메뉴" }; menu = g; follow(); wm.addView(g, mp)
     }
     private fun appIcon(pkg: String): View? = Launch.icon(this, pkg)?.let { d -> ImageView(ui).apply { setImageDrawable(d); val q = dp(7); setPadding(q, q, q, q) } }
     private fun openSettings() { closeMenu(); brain.dismiss(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -284,7 +284,7 @@ class FloatService : Service(), Body, Toucher.Callback {
         root.addView(r, FrameLayout.LayoutParams(MATCH, WRAP).apply { val m = dp(6); setMargins(m, m, m, m) })
         root.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeInput(); false }
         val s = screenSize(); val q = params(minOf(s.x - dp(24), dp(440)), WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-        q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(); q.x = (s.x - q.width) / 2; q.y = (s.y * .30f).toInt(); q.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(); q.x = (s.x - q.width) / 2; q.y = (s.y * .30f).toInt(); q.title = "클로드짱 입력"; q.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
         input = root; wm.addView(root, q); ed.requestFocus(); h.postDelayed({ if (input === root) getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) }, 180)
     }
 }
