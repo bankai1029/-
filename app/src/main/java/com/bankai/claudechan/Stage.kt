@@ -24,7 +24,7 @@ class Pane(show: Boolean) {
     internal var surf: Surface? = null
     internal var w = 0
     internal var h = 0
-    internal var clean = false      // 이미 비워 둠
+    @Volatile internal var clean = false      // 이미 비워 둠
     @Volatile var at = Spot(0f, 0f, 100f)
     /** 끄면 투명하게 비워 둠 */
     @Volatile var show = show

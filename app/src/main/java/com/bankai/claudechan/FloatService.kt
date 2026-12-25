@@ -111,7 +111,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         view = CharaView(this, 1024); view.alpha = 0f; view.contentDescription = "클로드짱"; view.arrange = { _, _ -> Spot(left.toFloat(), under.toFloat(), m) }
         stage.onReady = { h.post { view.animate().alpha(1f).setDuration(240).start() } }; stage.onFail = { h.post { stopSelf() } }
         brain = Brain(this, Brain.Place.FLOAT); touch = Toucher(this, stage, this, true); view.setOnTouchListener { _, e -> touch.onTouch(e) }
-        big = Big(ui, stage, view, { v, t -> add(v, whole(t)) }, { v -> try { wm.removeViewImmediate(v) } catch (_: Exception) {} }); watch = Watch(this, this)
+        big = Big(ui, stage, view, { v -> add(v, whole()) }, { v -> try { wm.removeViewImmediate(v) } catch (_: Exception) {} }); watch = Watch(this, this)
         box = FrameLayout(this); box.addView(view, FrameLayout.LayoutParams(MATCH, MATCH)); box.visibility = View.GONE
         if (Build.VERSION.SDK_INT >= 35) net = Net(this, wm, { f -> params(1, 1, f) }, { e -> touch.onFar(e) }).also { if (!add(it.view, it.q)) return } // 몸보다 먼저 넣어야 몸 뒤에 깔림
         land = landscape(); vp = params(0, 0, 0); resize(false); if (!add(box, vp)) { stopSelf(); return }; box.post { onlyBody() }
@@ -167,7 +167,8 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         // 안드로이드는 창이 움직일 때마다 미끄러지는 효과를 넣는데, 그러면 옮길 때 몸이 뒤처지고 옆으로 밀려 보임
         if (Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false) else try { val f = WindowManager.LayoutParams::class.java.getField("privateFlags"); f.setInt(this, f.getInt(this) or 0x40) } catch (_: Throwable) {}
     }
-    private fun whole(touch: Boolean): WindowManager.LayoutParams { val s = screenSize(); return params(s.x, s.y, if (touch) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply { title = "클로드짱 무대" } }
+    /** 화면 전체 무대. 손길을 안 받는 창으로 만들면 안드로이드가 투명도를 80%로 낮춰서 얼굴이 비쳐 보인다 */
+    private fun whole(): WindowManager.LayoutParams { val s = screenSize(); return params(s.x, s.y, 0).apply { title = "클로드짱 무대" } }
 
     /** 도중에 '다른 앱 위에 표시'가 꺼졌으면 조용히 물러남 */
     private fun add(v: View, q: WindowManager.LayoutParams): Boolean = try { wm.addView(v, q); true } catch (e: Exception) { Log.w("claudechan", "창을 띄울 수 없음", e); h.post { stopSelf() }; false }
@@ -251,7 +252,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     override fun onPinchStart(x: Float, y: Float): Boolean {
         if (big.busy || input != null) return false
         dragging = false; pinching = true; glide?.cancel(); closeMenu(); brain.dismiss(); px0 = x; py0 = y; fx0 = footX; fy0 = footY; s0 = size; nowX = footX; nowY = footY; nowS = size.toFloat(); wantX = nowX; wantY = nowY; wantS = nowS
-        big.open(false, { view.postOnAnimation(ease) }, { pinching = false; settle() }); return true
+        big.open({ view.postOnAnimation(ease) }, { pinching = false; settle() }); return true
     }
     override fun onPinch(scale: Float, x: Float, y: Float) {
         if (!pinching) return
@@ -269,7 +270,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     override fun kiss(then: () -> Unit) {
         if (!shown || big.busy || dragging) { then(); return }
         closeMenu(); closeInput(); brain.dismiss(); glide?.end(); var went = false; val go = { if (!went) { went = true; then() } }
-        big.open(false, {
+        big.open({
             stage.mood(Mood.CALM, 0f, 0f); stage.play(Act.KISS); stage.fly(Fly.KISS); stage.rush(3200)
             stage.at(Act.KISS, 1.08f) { if (big.busy) { brain.buzz(16); big.fx.kiss(big.root.width * .5f, big.root.height * .60f) } }
             stage.at(Act.KISS, 1.42f) { go() }
@@ -283,7 +284,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         if (!shown || big.busy || dragging || input != null) return
         blocking = true; closeMenu(); brain.dismiss(); brain.wake(); glide?.end(); stage.play(Act.STARTLE); brain.buzz(35)
         h.postDelayed({
-            if (blocking) big.open(true, {
+            if (blocking) big.open({
                 stage.play(Act.BLOCK); stage.fly(Fly.BLOCK); stage.rush(4000); big.shut(true, 380); brain.buzz(25)
                 h.postDelayed({ if (blocking) { big.say(brain.voice(Lines.block())); big.buttons(listOf("알았어, 안 볼게" to { unblock(0) }, "이번만 봐줘" to { unblock(1) }, "야한 거 아니야" to { unblock(2) })) } }, 520)
                 h.postDelayed({ if (blocking) unblock(3) }, 16_000)

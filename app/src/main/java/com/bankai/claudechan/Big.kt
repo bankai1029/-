@@ -15,7 +15,7 @@ import android.widget.FrameLayout
  * 작은 창과 똑같은 자리에 먼저 그린 다음 작은 창을 비우기 때문에 옮겨 가는 티가 나지 않는다.
  */
 @SuppressLint("ViewConstructor")
-class Big(private val ui: Context, private val stage: Stage, private val small: CharaView, private val add: (View, Boolean) -> Boolean, private val remove: (View) -> Unit) {
+class Big(private val ui: Context, private val stage: Stage, private val small: CharaView, private val add: (View) -> Boolean, private val remove: (View) -> Unit) {
     private val h = Handler(Looper.getMainLooper())
     val curtain = CurtainView(ui)
     val view = CharaView(ui, stage, stage.big, 2400)
@@ -35,12 +35,16 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
     }
     fun put(footX: Float, footY: Float, m: Float) { if (root.height > 0) view.put(Spot(footX, root.height - footY, m)) }
 
-    fun open(touch: Boolean, onReady: () -> Unit, onFail: () -> Unit) {
+    fun open(onReady: () -> Unit, onFail: () -> Unit) {
         if (up) { onFail(); return }
         up = true; ready = false; view.arrange = { _, _ -> if (ready) null else same() }; stage.big.show = true; stage.rush(1500)
-        if (!add(root, touch)) { up = false; stage.big.show = false; onFail(); return }
+        if (!add(root)) { up = false; stage.big.show = false; onFail(); return }
         val late = Runnable { if (up && !ready) { kill(); onFail() } }; h.postDelayed(late, 1500)
-        view.after(1) { root.postOnAnimation { if (up && !ready) { h.removeCallbacks(late); ready = true; stage.main.show = false; onReady() } } }
+        view.after(1) { root.postOnAnimation { if (up && !ready) {
+            h.removeCallbacks(late); ready = true; stage.main.show = false
+            // 작은 창이 비워진 게 화면에 나간 다음에 움직이기 시작해야, 느린 폰에서도 둘로 겹쳐 보이지 않음
+            var went = false; val go = { if (up && !went) { went = true; onReady() } }; small.whenBlank(go); h.postDelayed(go, 300)
+        } } }
     }
 
     /** 작은 창으로 돌아감. 부르기 전에 작은 창을 알맞은 자리와 크기로 맞춰 둔다 */

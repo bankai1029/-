@@ -295,5 +295,6 @@ mem = mem1; open(f"{OUT}/meminfo.txt", "w").write(mem); print("\n".join(l for l 
 log = adb("logcat", "-d", t=60); open(f"{OUT}/logcat.txt", "w").write(log); crash = adb("logcat", "-d", "-b", "crash"); open(f"{OUT}/crash.txt", "w").write(crash)
 mine = [l for l in log.splitlines() if "claudechan" in l and re.search(r" [EWF] ", l)]; print("\n".join(mine[-60:]), flush=True)
 if re.search(P + r"|libchara", crash) or re.search(r"ANR in " + P, log): print(crash[-6000:]); sys.exit("앱이 죽었거나 멈췄음")
+check(not re.search(r"App " + re.escape(P) + r" has a system alert window.*setting alpha", log), "안드로이드가 창을 흐리게 만들지 않음")
 if bad: sys.exit("확인할 것: " + ", ".join(bad))
 print("끝: 문제없음")

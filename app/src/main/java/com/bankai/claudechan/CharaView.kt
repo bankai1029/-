@@ -25,6 +25,7 @@ class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap:
     private var k = 1f
     private var frames = 0
     private val waits = ArrayList<Pair<Int, () -> Unit>>()
+    private var blank: (() -> Unit)? = null
 
     init { isOpaque = false; surfaceTextureListener = this }
 
@@ -39,11 +40,13 @@ class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap:
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = fit(st, w, h)
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fit(st, w, h)
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { stage.surface(pane, null, 0, 0); s?.release(); s = null; return true }
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) { frames++; if (waits.isNotEmpty()) { val now = waits.filter { it.first <= frames }; waits.removeAll(now.toSet()); now.forEach { postOnAnimation(it.second) } } }
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) { frames++; if (waits.isNotEmpty()) { val now = waits.filter { it.first <= frames }; waits.removeAll(now.toSet()); now.forEach { postOnAnimation(it.second) } }; if (pane.clean) blank?.let { blank = null; postOnAnimation(it) } }
 
     /** 새 그림이 n 번 화면에 나간 뒤에 실행 */
     fun after(n: Int, f: () -> Unit) { waits.add(frames + n to f) }
-    fun forget() = waits.clear()
+    /** 비워 둔 그림이 화면에 나간 뒤에 실행 */
+    fun whenBlank(f: () -> Unit) { blank = f }
+    fun forget() { waits.clear(); blank = null }
 }
 
 /** 손짓을 "톡", "쓰다듬기", "들어서 옮기기", "두 손가락으로 크기 바꾸기"로 나눔 */
