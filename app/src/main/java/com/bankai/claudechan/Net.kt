@@ -21,7 +21,8 @@ class Net(ctx: Context, private val wm: WindowManager, make: (Int) -> WindowMana
 
     fun spread(s: Point) {
         if (open) return
-        open = true; q.width = s.x; q.height = s.y; q.alpha = .01f; q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv(); push()
+        // 투명도는 1 이어야 한다. 요즘 안드로이드(17, 삼성)는 흐린 창에는 손길을 보내지 않는다. 그리는 게 없으니 눈에는 안 보임
+        open = true; q.width = s.x; q.height = s.y; q.alpha = 1f; q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv(); push()
     }
     fun fold() {
         if (!open) return

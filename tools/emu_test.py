@@ -44,10 +44,10 @@ def menu(name):
     cw, ch = 58 * D, 54 * D; cols = max(1, round((b[2] - b[0] - 10 * D) / cw)); i = items.index(name); tap(b[0] + 5 * D + (i % cols + .5) * cw, b[1] + 6 * D + (i // cols + .5) * ch); time.sleep(1); return True
 def tap(x, y): sh(f"input tap {int(x)} {int(y)}")
 def nodes():
-    for _ in range(4):
-        sh("uiautomator dump /sdcard/u.xml"); x = adb("exec-out", "cat", "/sdcard/u.xml")
+    for _ in range(8): # 화면이 계속 움직이면 한 번에 못 읽을 때가 있음. 지난번에 읽은 것을 다시 보지 않게 먼저 지움
+        sh("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml"); x = adb("exec-out", "cat", "/sdcard/u.xml")
         if "<hierarchy" in x: break
-        time.sleep(1.5)
+        time.sleep(1)
     r = []
     for q in re.finditer(r"<node [^>]*>", x):
         g = lambda k: (re.search(k + r'="([^"]*)"', q[0]) or ["", ""])[1]
@@ -97,7 +97,7 @@ def film(name, sec, act, cols=9, rows=2, crop=None, size=f"{W//2}x{H//2}"):
     q = subprocess.Popen(["adb", "shell", f"screenrecord --time-limit {sec} --size {size} --bit-rate 3000000 /sdcard/f.mp4"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.2); act(); q.wait(timeout=sec + 60); time.sleep(.5)
     d = f"/tmp/film_{name}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); adb("pull", "/sdcard/f.mp4", d + "/f.mp4", t=120)
     r = subprocess.run(["ffmpeg", "-v", "info", "-i", d + "/f.mp4", "-vsync", "0", "-vf", f"scale={2 * int(size.split('x')[0])}:-2,showinfo", "-q:v", "3", d + "/%04d.jpg"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode("utf-8", "replace")
-    t = [float(x) for x in re.findall(r"pts_time:\s*([\d.]+)", r)]; fs = sorted(glob.glob(d + "/*.jpg")); print("녹화", name, len(fs), "장면", flush=True)
+    t = [float(x) for x in re.findall(r"pts_time:\s*([\d.]+)", r)]; fs = sorted(glob.glob(d + "/*.jpg")); print("녹화", name, len(fs), "장면", f"{t[-1]:.1f}초" if t else "", flush=True)
     if not fs: return []
     k = [int(i * (len(fs) - 1) / max(1, cols * rows - 1)) for i in range(min(len(fs), cols * rows))]; ims = [Image.open(fs[i]).convert("RGB") for i in k]; ims = [i.crop(crop) if crop else i for i in ims]; w = 230; h = int(ims[0].height * w / ims[0].width)
     if ims[0].width > ims[0].height: w = 420; cols, rows = 5, max(1, -(-len(ims) // 5)); h = int(ims[0].height * w / ims[0].width)
@@ -195,7 +195,7 @@ find("메뉴에 넣을 앱"); time.sleep(3); press("~Clock", must=False); press(
 apps = len([x for x in re.search(r'name="apps">([^<]*)', sh(f"cat /data/data/{P}/shared_prefs/claudechan.xml") + 'name="apps"><')[1].split(",") if x]); print("넣은 앱", apps, flush=True)
 
 # 배경화면 자리 정하기
-press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); (press("~Photo taken", must=False, wait=3) if api >= 33 else (sh(f"input swipe {int(W*.12)} {int(H*.49)} {int(W*.12)} {int(H*.49)} 90"), time.sleep(3)))
+press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); ((press("~Photo taken", must=False, wait=2), press("Done", must=False, wait=3) if api >= 37 else None) if api >= 33 else (sh(f"input swipe {int(W*.12)} {int(H*.49)} {int(W*.12)} {int(H*.49)} 90"), time.sleep(3)))
 if any("RECENT IMAGES" in x[0] for x in nodes()): print("옛 파일 고르기 창에서 못 골라서 사진 없이 진행", flush=True); sh("input keyevent 4"); time.sleep(2)
 i = shot("place_photo", 2); seen(i, "자리 정하기", (W * .3, H * .30, W * .7, H * .55)); sh(f"input swipe {int(W*.5)} {int(H*.6)} {int(W*.36)} {int(H*.63)} 700"); time.sleep(1)
 press("배경화면으로 설정"); shot("wall_preview", 8)
@@ -204,7 +204,11 @@ sh("input keyevent 3"); i = shot("wall_home", 6); seen(i, "배경화면", (W * .
 
 # 화면에 띄우기
 sh(f"am start -n {P}/.MainActivity"); time.sleep(3); press("화면에 띄우기"); i = shot("float_on", 6); seen(i, "띄우기", head()); print("창", window("클로드짱"), window("클로드짱 말풍선"), flush=True); time.sleep(5)
-hit, k = jumps("jump"); check(hit == 0 and (k > 60 or not shutil.which("ffmpeg")), f"옆으로 튀지 않음 ({hit}번)"); time.sleep(8)
+hit = k = 0
+for _ in range(3): # 가상 폰의 화면 녹화가 일찍 끊길 때가 있어서, 충분히 볼 때까지 다시 찍음
+    a, b = jumps("jump"); hit += a; k += b
+    if k > 60: break
+check(hit == 0 and (k > 60 or not shutil.which("ffmpeg")), f"옆으로 튀지 않음 ({hit}번)"); time.sleep(8)
 w0 = window("클로드짱"); poke(); shot("float_menu"); check(window("클로드짱") == w0, "움직이는 동안 창이 그대로"); menu("신발"); shot("float_shoes", 3)
 fx, fy = body(); during(f"input swipe {int(fx)} {int(fy-.55*m)} {int(W*.30)} {int(H*.55-.55*m)} 2600", "float_drag", 1.6); shot("float_dropped", 2.5)
 fx, fy = body(); print("옮긴 자리", int(fx), int(fy), "목표", int(W * .30), int(H * .55), flush=True); check(abs(fx - W * .30) < 20 and abs(fy - H * .55) < 20, "끌어 옮긴 자리")
