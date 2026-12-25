@@ -57,6 +57,7 @@ public:
     // 화면 쪽으로 튀어나오기. 1 뽀뽀(얼굴이 화면 가득), 2 가로막기(몸으로 화면 가림), 0 제자리로 돌아감
     void fly(int kind, bool now = false);
     bool flying() const { return fly_ || flyK > 0; }
+    float nod() const { return len(headA); } // 고개가 돌아간 각도 (검사용)
     void update(float dt);
     void draw(bool clear);
     void clear();                                    // 투명하게 지우기만 함
@@ -106,6 +107,7 @@ private:
         unsigned vao = 0, vbo = 0, ibo = 0, dbo = 0; bool on = true;
     };
     struct Spring { int b, par, next; V3 d0; float L, k, c, hang, maxA; int kind; V3 tail, vel; bool init = false; };
+    void step(float dt);
     void base(Ctl& c, float dt);
     void action(Ctl& c, int act, float t, float w);
     void face(Ctl& c, float dt);

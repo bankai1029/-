@@ -78,8 +78,8 @@ void Engine::face(Ctl& c, float dt) {
     V3 cv = unview({0, camY_, camD_}) - e; float cp = -std::atan2(cv.y, std::hypot(cv.x, cv.z)) * R2D, cy = std::atan2(cv.x, cv.z) * R2D; if (edit_) cp = cy = 0;
     float wy = mix(wander.x + cy, ty, lookW), wp = mix(wander.y + cp * .6f, tp, lookW); wy = clamp(wy, -62, 62); wp = clamp(wp, -34, 40);
     float share = .62f * c.headFollow * c.gazeW; V3 ht{wy * share, wp * share, 0};
-    // 임계 감쇠 스프링으로 고개 돌리기
-    float w0 = 6.2f; V3 acc = (ht - headA) * (w0 * w0) - headV * (2 * w0); headV += acc * dt; headA += headV * dt;
+    // 임계 감쇠 스프링으로 고개 돌리기. 식을 그대로 풀어서, 간격이 아무리 길어도 목표를 지나쳐 튕기지 않음
+    { float w0 = 6.2f, q = std::exp(-w0 * dt); V3 x = headA - ht, y = headV + x * w0; headA = ht + (x + y * dt) * q; headV = (headV - y * (w0 * dt)) * q; }
     c.nkYaw += headA.x * .38f; c.hdYaw += headA.x * .62f; c.nkP += headA.y * .3f; c.hdP += headA.y * .7f; c.chYaw += headA.x * .10f; c.hdR += -headA.x * .06f;
     V3 et{clamp((wy - headA.x) * c.gazeW + c.gx, -13, 13), clamp((wp - headA.y) * c.gazeW + c.gy, -8, 8), 0}; eye += (et - eye) * (1 - std::exp(-dt * 22));
     // 붉어짐: 부끄러운 표정이면 저절로 조금, 나머지는 동작이 정함
@@ -97,9 +97,15 @@ void Engine::speak(const std::string& v, float unit) { talk_ = v; talkT = 0; tal
 void Engine::pat(bool on, float x) { pat_ = on; if (on) patX += (x - patX) * .25f; }
 void Engine::grab(bool on) { grab_ = on; if (!on && grabW > .5f) play(A_LAND); }
 
+// 폰이 버벅여서 한 장이 늦어도 움직임은 늘 1/30초 이하로 잘게 나눠 계산함.
+// 긴 간격을 한 번에 계산하면 용수철이 폭주해서 고개와 머리카락이 옆으로 확 튕겨 나갔다가 돌아옴
 void Engine::update(float dt) {
-    if (dt > .3f) { for (auto& s : sp) s.init = false; dt = .033f; }
-    dt = std::max(dt, 0.f); time += dt; Ctl c{}; base(c, dt);
+    if (dt > .9f) { for (auto& s : sp) s.init = false; dt = .033f; } // 오래 쉬었다가 다시 그리는 첫 장
+    dt = clamp(dt, 0, .3f); int n = std::max(1, (int)std::ceil(dt * 30 - .06f)); for (int i = 0; i < n; i++) step(dt / n);
+}
+
+void Engine::step(float dt) {
+    time += dt; Ctl c{}; base(c, dt);
     if (last_ != A_NONE) { lastW -= dt / .25f; if (lastW <= 0) last_ = A_NONE; else action(c, last_, lastT, smooth(0, 1, lastW)); }
     if (act_ != A_NONE) { actT += dt * actSpeed; float D = duration(act_); if (actT >= D) act_ = A_NONE; else action(c, act_, actT, smooth(0, .22f, actT) * smooth(0, .34f, D - actT)); }
     // 창이 움직이면 관성으로 몸이 흔들림

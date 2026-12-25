@@ -25,6 +25,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.7"
+      - name: 폰이 버벅여도 몸이 안 튀는지 계산으로 확인
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libgles-dev > /dev/null; cd host
+          g++ -std=c++17 -O2 lag_test.cpp ../app/src/main/cpp/{render,rig,act,pose}.cpp -o /tmp/lag_test -lGLESv2 -lpthread && /tmp/lag_test ../app/src/main/assets/chara
       - name: 안드로이드 도구 준비
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
       - name: 빌드
@@ -40,10 +44,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    continue-on-error: ${{ matrix.api == '37.0' }}  # 새 안드로이드는 가상 폰이 아직 불안정해서, 결과만 보고 배포는 막지 않음
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34, 36]
+        api: [30, 34, 36, "37.0"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7

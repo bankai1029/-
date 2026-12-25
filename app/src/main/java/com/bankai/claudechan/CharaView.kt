@@ -49,6 +49,8 @@ class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap:
 /** 손짓을 "톡", "쓰다듬기", "들어서 옮기기", "두 손가락으로 크기 바꾸기"로 나눔 */
 class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, private val canDrag: Boolean) {
     interface Callback {
+        /** 첫 손가락이 닿음 / 다 떨어짐 */
+        fun onFinger(on: Boolean) {}
         fun onTap(part: Int)
         fun onPat(start: Boolean, ms: Long)
         fun onGrab() {}
@@ -68,6 +70,8 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
     private var mode = 0 // 0 대기 1 쓰다듬기 2 옮기기 3 두 손가락 4 손을 다 뗄 때까지 무시
     private var span = 1f
     private var down = false
+    private var ax = 0f; private var ay = 0f                                 // 첫 손가락의 화면 위치
+    private var far = false; private var bx = 0f; private var by = 0f        // 창 밖에 닿은 두 번째 손가락
     private val longPress = Runnable { if (down && mode == 0 && canDrag) grab() }
     private val lookAway = Runnable { stage.cmd(Native.LOOK, 0f, 0f, 0f) }
     private val still = Runnable { if (mode == 2) stage.cmd(Native.SHOVE, 0f, 0f) }
@@ -77,21 +81,35 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
     private fun midX(e: MotionEvent) = (e.getX(0) + e.getX(1)) / 2 + e.rawX - e.x
     private fun midY(e: MotionEvent) = (e.getY(0) + e.getY(1)) / 2 + e.rawY - e.y
 
+    private fun begin(d: Float, x: Float, y: Float) {
+        main.removeCallbacks(longPress); main.removeCallbacks(still)
+        when (mode) { 1 -> { stage.cmd(Native.PAT, 0f); cb.onPat(false, 0) }; 2 -> { stage.cmd(Native.SHOVE, 0f, 0f); stage.cmd(Native.GRAB, 0f) } }
+        span = d; mode = if (cb.onPinchStart(x, y)) 3 else 4; stage.cmd(Native.LOOK, 0f, 0f, 0f)
+    }
+    private fun farApart() = hypot(bx - ax, by - ay).coerceAtLeast(slop.toFloat())
+
+    /** 창 밖에 닿은 두 번째 손가락. 그물(Net)이 받아서 넘겨준다. 첫 손가락이 없으면 false */
+    fun onFar(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { if (!down) return false; if (canDrag && mode < 3) { far = true; bx = e.rawX; by = e.rawY; begin(farApart(), (ax + bx) / 2, (ay + by) / 2) } }
+            MotionEvent.ACTION_MOVE -> if (far && mode == 3) { bx = e.rawX; by = e.rawY; cb.onPinch(farApart() / span, (ax + bx) / 2, (ay + by) / 2) }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (far) { far = false; if (mode == 3) { mode = 4; cb.onPinchEnd() } }
+        }
+        return true
+    }
+
     fun onTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                down = true; mode = 0; rx = e.rawX; ry = e.rawY; t0 = e.eventTime; lt = t0
+                down = true; mode = 0; far = false; ax = e.rawX; ay = e.rawY; cb.onFinger(true); rx = e.rawX; ry = e.rawY; t0 = e.eventTime; lt = t0
                 part = stage.hit(e.x, e.y, slack); main.removeCallbacks(lookAway)
                 stage.cmd(Native.LOOK, e.x, e.y, 1f); main.postDelayed(longPress, 420)
             }
-            MotionEvent.ACTION_POINTER_DOWN -> if (down && canDrag && e.pointerCount == 2 && mode != 4) {
-                main.removeCallbacks(longPress); main.removeCallbacks(still)
-                when (mode) { 1 -> { stage.cmd(Native.PAT, 0f); cb.onPat(false, 0) }; 2 -> { stage.cmd(Native.SHOVE, 0f, 0f); stage.cmd(Native.GRAB, 0f) } }
-                span = apart(e); mode = if (cb.onPinchStart(midX(e), midY(e))) 3 else 4; stage.cmd(Native.LOOK, 0f, 0f, 0f)
-            }
+            MotionEvent.ACTION_POINTER_DOWN -> if (down && canDrag && e.pointerCount == 2 && mode < 3) begin(apart(e), midX(e), midY(e))
             MotionEvent.ACTION_MOVE -> {
+                ax = e.rawX; ay = e.rawY
                 if (!down || mode == 4) return true
-                if (mode == 3) { if (e.pointerCount > 1) cb.onPinch(apart(e) / span, midX(e), midY(e)); return true }
+                if (mode == 3) { if (far) cb.onPinch(farApart() / span, (ax + bx) / 2, (ay + by) / 2) else if (e.pointerCount > 1) cb.onPinch(apart(e) / span, midX(e), midY(e)); return true }
                 val far = hypot(e.rawX - rx, e.rawY - ry)
                 if (mode == 0 && far > slop) {
                     main.removeCallbacks(longPress)
@@ -108,10 +126,10 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
                     else -> stage.cmd(Native.LOOK, e.x, e.y, 1f)
                 }
             }
-            MotionEvent.ACTION_POINTER_UP -> if (mode == 3) { mode = 4; cb.onPinchEnd() }
+            MotionEvent.ACTION_POINTER_UP -> if (mode == 3 && (!far || e.actionIndex == 0)) { mode = 4; cb.onPinchEnd() }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (!down) return true
-                down = false; main.removeCallbacks(longPress)
+                down = false; far = false; cb.onFinger(false); main.removeCallbacks(longPress)
                 when (mode) {
                     0 -> if (e.actionMasked == MotionEvent.ACTION_UP && hypot(e.rawX - rx, e.rawY - ry) <= slop) cb.onTap(part)
                     1 -> { stage.cmd(Native.PAT, 0f); cb.onPat(false, e.eventTime - t0) }

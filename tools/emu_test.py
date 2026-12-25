@@ -111,9 +111,13 @@ def jumps(name):
     f = film(name, 24, act, crop=(int(max(0, x - .75 * m)), int(y - 2.1 * m), int(min(W, x + .75 * m)), int(y + .15 * m))); c = []
     for t, p in f:
         a = np.asarray(Image.open(p).convert("RGB")).astype(int)[int(y - .85 * m):int(y - .18 * m), int(max(0, x - .6 * m)):int(min(W, x + .6 * m))]; r, g, b = a[..., 0], a[..., 1], a[..., 2]; k = (r > 45) & (r < 125) & (r - b > 18) & (g - b > 4) & (r - g > 8) & (g < 90); c.append(np.nonzero(k)[1].mean() if k.sum() > 300 else np.nan)
-    c = np.array(c); d = np.diff(c); hit = [i for i in range(1, len(c) - 1) if abs(d[i - 1]) > 24 and any(abs(c[min(len(c) - 1, i + j)] - c[i - 1]) < 14 for j in (1, 2, 3))]
+    c = np.array(c); d = np.diff(c); T = [t for t, _ in f]; hit = [i for i in range(1, len(c)) if abs(d[i - 1]) > 24 and any(abs(c[j] - c[i - 1]) < 14 for j in range(i + 1, len(c)) if T[j] - T[i] < 1.2)]
+    if len(d) and np.isfinite(d).any():
+        w = int(np.nanargmax(np.abs(d))); ks = range(max(0, w - 4), min(len(f), w + 14)); print("  가장 심한 곳:", " ".join(f"{T[k]:.2f}s:{c[k]:.0f}" for k in ks), flush=True); s = Image.new("RGB", (190 * len(ks), 400), "white")
+        for q, k in enumerate(ks): im = Image.open(f[k][1]).convert("RGB").crop((int(max(0, x - .75 * m)), int(y - 2.1 * m), int(min(W, x + .75 * m)), int(y + .15 * m))); im.thumbnail((186, 400)); s.paste(im, (q * 190, 0))
+        s.save(f"{OUT}/film_{name}_worst.jpg", quality=86)
     print(f"옆으로 튐({name}): 장면 {len(c)}개, 가장 큰 순간 이동 {np.nanmax(np.abs(d)) if len(d) else 0:.0f}px, 튀었다 돌아온 횟수 {len(hit)}", flush=True); return len(hit), len(c)
-def pinch(x0, y0, x1, y1, x2, y2, steps=16):
+def pinch(x0, y0, x1, y1, x2, y2, steps=16, gap=.12):
     """두 손가락: 하나는 (x0,y0) 에 두고 다른 하나를 (x1,y1) 에서 (x2,y2) 로. 진짜 터치 장치에 직접 써넣음"""
     g = sh("getevent -pl"); dev = None
     for q in re.split(r"add device \d+: ", g):
@@ -123,7 +127,7 @@ def pinch(x0, y0, x1, y1, x2, y2, steps=16):
     X = lambda v: int((v * k + ox) / pw * mx[0]); Y = lambda v: int((v * k + oy) / ph * mx[1]); L = []; ev = lambda *a: L.append(f"sendevent {dev} " + " ".join(map(str, a)))
     def at(slot, x, y, new=None):
         ev(3, 47, slot); new is not None and ev(3, 57, new); ev(3, 53, X(x)); ev(3, 54, Y(y)); ev(3, 58, 60)
-    at(0, x0, y0, 101); ev(1, 330, 1); ev(0, 0, 0); L.append("sleep 0.12"); at(1, x1, y1, 102); ev(0, 0, 0); L.append("sleep 0.35")
+    at(0, x0, y0, 101); ev(1, 330, 1); ev(0, 0, 0); L.append(f"sleep {gap}"); at(1, x1, y1, 102); ev(0, 0, 0); L.append("sleep 0.35")
     for i in range(1, steps + 1): at(1, x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps); ev(0, 0, 0); L.append("sleep 0.03")
     L.append("sleep 0.5"); ev(3, 47, 1); ev(3, 57, -1); ev(0, 0, 0); L.append("sleep 0.05"); ev(3, 47, 0); ev(3, 57, -1); ev(1, 330, 0); ev(0, 0, 0)
     open("/tmp/pinch.sh", "w").write("\n".join(L) + "\n"); adb("push", "/tmp/pinch.sh", "/data/local/tmp/pinch.sh"); r = sh("sh /data/local/tmp/pinch.sh"); r.strip() and print("sendevent:", r[:300]); return True
@@ -134,7 +138,7 @@ for _ in range(200):
     if sh("getprop sys.boot_completed").strip() == "1": break
     time.sleep(3)
 api = int(sh("getprop ro.build.version.sdk").strip()); print("API", api, flush=True)
-sh(f"wm size {W}x{H}"); sh("wm density 300"); sh("settings put system screen_off_timeout 1800000"); sh("svc power stayon true"); sh("settings put global development_settings_enabled 1")
+sh(f"wm size {W}x{H}"); sh("wm density 300"); sh("settings put system screen_off_timeout 1800000"); sh("svc power stayon true"); sh("settings put global development_settings_enabled 1"); sh("settings put secure stylus_handwriting_enabled 0")  # 안 끄면 펜 연습 창이 입력칸을 가림
 adb("root"); time.sleep(3); subprocess.run(["adb", "wait-for-device"], timeout=60); time.sleep(20)
 sh("input keyevent 82"); sh("wm dismiss-keyguard")
 

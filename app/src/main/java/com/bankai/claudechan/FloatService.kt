@@ -78,6 +78,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     private lateinit var brain: Brain
     private lateinit var touch: Toucher
     private lateinit var big: Big
+    private var net: Net? = null
     lateinit var watch: Watch
         private set
     private val h = Handler(Looper.getMainLooper())
@@ -112,6 +113,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         brain = Brain(this, Brain.Place.FLOAT); touch = Toucher(this, stage, this, true); view.setOnTouchListener { _, e -> touch.onTouch(e) }
         big = Big(ui, stage, view, { v, t -> add(v, whole(t)) }, { v -> try { wm.removeViewImmediate(v) } catch (_: Exception) {} }); watch = Watch(this, this)
         box = FrameLayout(this); box.addView(view, FrameLayout.LayoutParams(MATCH, MATCH)); box.visibility = View.GONE
+        if (Build.VERSION.SDK_INT >= 35) net = Net(this, wm, { f -> params(1, 1, f) }, { e -> touch.onFar(e) }).also { if (!add(it.view, it.q)) return } // 몸보다 먼저 넣어야 몸 뒤에 깔림
         land = landscape(); vp = params(0, 0, 0); resize(false); if (!add(box, vp)) { stopSelf(); return }; box.post { onlyBody() }
         val f = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(power, f, RECEIVER_NOT_EXPORTED) else registerReceiver(power, f)
@@ -128,7 +130,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         inst = null; h.removeCallbacksAndMessages(null)
         if (::view.isInitialized) {
             brain.stop(); watch.close(); big.kill(); try { unregisterReceiver(power) } catch (_: Exception) {}
-            listOf(menu, input, bub, box).forEach { v -> if (v != null) try { wm.removeViewImmediate(v) } catch (_: Exception) {} }
+            listOf(menu, input, bub, box, net?.view).forEach { v -> if (v != null) try { wm.removeViewImmediate(v) } catch (_: Exception) {} }
             stage.release()
         }
         FloatTile.refresh(this); WallService.refresh(); super.onDestroy()
@@ -210,20 +212,21 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         if (!::view.isInitialized) return
         val v = screen && !appFront && !(p.hideLand && land); brain.hush = land
         if (v == shown) return
-        shown = v; if (!v) calmDown(); box.visibility = if (v) View.VISIBLE else View.GONE; stage.visible = v
+        shown = v; if (!v) { net?.fold(); calmDown() }; box.visibility = if (v) View.VISIBLE else View.GONE; stage.visible = v
         if (v) { brain.start(false); watch.pause(false) } else { brain.stop(); watch.pause(true); closeMenu(); closeInput() }
     }
     fun settingsChanged() { if (big.busy) calmDown(); resize(); brain.applyLook(); brain.applyMotion(); Poses.apply(this, stage, p); watch.tune(); refresh() }
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c); if (!::view.isInitialized) return
-        closeMenu(); closeInput(false); glide?.cancel(); calmDown(); brain.dismiss(); land = landscape(); resize(); refresh(); watch.turned(); follow()
+        net?.fold(); closeMenu(); closeInput(false); glide?.cancel(); calmDown(); brain.dismiss(); land = landscape(); resize(); refresh(); watch.turned(); follow()
     }
 
     /** 큰 무대에서 하던 일을 그만두고 제자리로 */
     private fun calmDown() { if (blocking) { blocking = false; watch.rest(20_000) }; pinching = false; if (big.busy) { stage.fly(Fly.HOME, true); stage.play(Act.NONE); big.kill() } }
 
     // ───────── 손길 ─────────
+    override fun onFinger(on: Boolean) { if (on) net?.spread(screenSize()) else net?.fold() }
     override fun onTap(part: Int) { if (big.busy) return; brain.onTap(part); if (part != Part.NONE) openMenu() else closeMenu() }
     override fun onPat(start: Boolean, ms: Long) { closeMenu(); brain.onPat(start, ms) }
     override fun onGrab() { dragging = true; glide?.cancel(); back = null; closeMenu(); brain.onGrab() }
