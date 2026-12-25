@@ -17,19 +17,23 @@ class BootReceiver : BroadcastReceiver() {
 class FloatTile : TileService() {
     override fun onStartListening() { qsTile?.apply { state = if (FloatService.running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE; label = "클로드짱"; updateTile() } }
     override fun onClick() {
-        if (!FloatService.toggle(this)) {
-            val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(android.app.PendingIntent.getActivity(this, 9, i, android.app.PendingIntent.FLAG_IMMUTABLE)) else @Suppress("DEPRECATION") startActivityAndCollapse(i)
-        }
+        // 알림창을 닫으면서 켜고 끔
+        val i = Intent(this, ShortcutActivity::class.java).setAction(ShortcutActivity.FLOAT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(android.app.PendingIntent.getActivity(this, 9, i, android.app.PendingIntent.FLAG_IMMUTABLE)) else @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated") startActivityAndCollapse(i)
     }
     companion object { fun refresh(c: Context) = try { requestListeningState(c, ComponentName(c, FloatTile::class.java)) } catch (_: Exception) {} }
 }
 
-/** 앱 아이콘을 길게 눌렀을 때 나오는 바로가기 */
+/** 화면 없이 할 일만 하고 사라짐: 앱 아이콘 바로가기, 빠른 설정 단추, 알림의 '말 걸기' */
 class ShortcutActivity : android.app.Activity() {
     override fun onCreate(b: android.os.Bundle?) {
         super.onCreate(b)
-        when (intent.action) { "com.bankai.claudechan.CLAUDE" -> Launch.claude(this); "com.bankai.claudechan.FLOAT" -> if (!FloatService.toggle(this)) startActivity(Intent(this, MainActivity::class.java)) }
+        when (intent.action) {
+            "com.bankai.claudechan.CLAUDE" -> Launch.claude(this)
+            FLOAT -> if (!FloatService.toggle(this)) startActivity(Intent(this, MainActivity::class.java).setAction(FLOAT))
+            FloatService.ASK -> if (FloatService.running) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ FloatService.inst?.openInput() }, 350) else startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.TALK))
+        }
         finish()
     }
+    companion object { const val FLOAT = "com.bankai.claudechan.FLOAT" }
 }

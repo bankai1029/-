@@ -45,7 +45,7 @@ import java.lang.reflect.Proxy
 class FloatService : Service(), Body, Toucher.Callback {
     companion object {
         private const val STOP = "com.bankai.claudechan.STOP"
-        private const val ASK = "com.bankai.claudechan.ASK"
+        const val ASK = "com.bankai.claudechan.ASK"
         private const val CH = "float"
         // 창 크기를 정하는 몸의 폭과 높이(m). 실제 동작들을 그려 보고 잰 값
         private const val SLIM = .40f; private const val WIDE = .62f; private const val TALL = 1.83f; private const val HIGH = 2.01f; private const val UNDER = .07f
@@ -110,7 +110,7 @@ class FloatService : Service(), Body, Toucher.Callback {
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
-        when (i?.action) { STOP -> { p.floating = false; stopSelf() }; ASK -> if (::view.isInitialized) openInput() }
+        if (i?.action == STOP) { p.floating = false; stopSelf() }
         return START_STICKY
     }
 
@@ -131,7 +131,7 @@ class FloatService : Service(), Body, Toucher.Callback {
         fun svc(a: String, r: Int) = PendingIntent.getService(this, r, Intent(this, FloatService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("클로드짱이 화면에 나와 있습니다").setContentText("꾹 누르면 옮기고, 톡 누르면 메뉴가 나와요")
             .setColor(C.orange).setOngoing(true).setShowWhen(false).setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(Notification.Action.Builder(null, "말 걸기", svc(ASK, 2)).build()).addAction(Notification.Action.Builder(null, "들여보내기", svc(STOP, 3)).build()).build()
+            .addAction(Notification.Action.Builder(null, "말 걸기", PendingIntent.getActivity(this, 2, Intent(this, ShortcutActivity::class.java).setAction(ASK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build()).addAction(Notification.Action.Builder(null, "들여보내기", svc(STOP, 3)).build()).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
     }
 
@@ -204,12 +204,12 @@ class FloatService : Service(), Body, Toucher.Callback {
     }
     fun settingsChanged() { resize(); brain.applyLook(); brain.applyMotion(); refresh() }
 
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); if (!::view.isInitialized) return; closeMenu(); closeInput(); resize(); refresh(); follow() }
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); if (!::view.isInitialized) return; closeMenu(); closeInput(); glide?.cancel(); resize(); refresh(); follow() }
 
     // ───────── 손길 ─────────
     override fun onTap(part: Int) { brain.onTap(part); if (part != Part.NONE) openMenu() else closeMenu() }
     override fun onPat(start: Boolean, ms: Long) { closeMenu(); brain.onPat(start, ms) }
-    override fun onGrab() { dragging = true; grow(); closeMenu(); brain.onGrab() }
+    override fun onGrab() { dragging = true; glide?.cancel(); back = null; grow(); closeMenu(); brain.onGrab() }
     override fun onDrag(dx: Float, dy: Float, vx: Float, vy: Float) { val s = screenSize(); footX = (footX + dx).coerceIn(0f, s.x.toFloat()); footY = (footY + dy).coerceIn(m, s.y + 1.2f * m); apply(); follow() }
     override fun onDrop() {
         dragging = false; grow(); val s = screenSize(); val y0 = footY; clamp(s); val y1 = footY; p.fx = footX / s.x; p.fy = footY / s.y
@@ -273,7 +273,19 @@ class FloatService : Service(), Body, Toucher.Callback {
     private fun openSettings() { closeMenu(); brain.dismiss(); startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
     // ───────── 입력칸 ─────────
-    private fun closeInput() { input?.let { v -> getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken, 0); try { wm.removeView(v) } catch (_: Exception) {} }; input = null }
+    private var back: FloatArray? = null    // 입력칸 위에 올라서기 전에 서 있던 자리
+    private var glide: ValueAnimator? = null
+
+    /** 폴짝 뛰어 자리를 옮김 */
+    private fun glideTo(x: Float, y: Float) {
+        glide?.cancel(); val x0 = footX; val y0 = footY; val up = .12f * m
+        glide = ValueAnimator.ofFloat(0f, 1f).apply { duration = 300; addUpdateListener { val t = it.animatedValue as Float; footX = x0 + (x - x0) * t; footY = y0 + (y - y0) * t - up * Math.sin(Math.PI * t).toFloat(); apply(); follow() }; start() }
+    }
+
+    private fun closeInput() {
+        val v = input ?: return; input = null; getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken, 0); try { wm.removeView(v) } catch (_: Exception) {}
+        back?.let { if (shown) { stage.play(Act.LAND); glideTo(it[0], it[1]) } else { footX = it[0]; footY = it[1]; apply() } }; back = null
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     fun openInput() {
@@ -287,8 +299,14 @@ class FloatService : Service(), Body, Toucher.Callback {
         root.addView(r, FrameLayout.LayoutParams(MATCH, WRAP).apply { val m = dp(6); setMargins(m, m, m, m) })
         root.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeInput(); false }
         val s = screenSize(); val q = params(minOf(s.x - dp(24), dp(440)), WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-        q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(); q.x = (s.x - q.width) / 2; q.y = (s.y * .30f).toInt(); q.title = "클로드짱 입력"; q.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-        input = root; add(root, q); ed.requestFocus(); h.postDelayed({ if (input === root) getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) }, 180)
+        q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(); q.x = (s.x - q.width) / 2; q.title = "클로드짱 입력"; q.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        root.measure(View.MeasureSpec.makeMeasureSpec(q.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); val tall = root.measuredHeight; val shelf = (s.y * .45f).toInt()
+        if (!landscape() && 1.86f * m < shelf) { // 키보드에 가리지 않게 입력칸 위에 올라섬
+            q.y = shelf; if (back == null) back = floatArrayOf(footX, footY); stage.play(Act.HOP); glideTo(footX.coerceIn(q.x + .32f * m, q.x + q.width - .32f * m), shelf + dp(9).toFloat())
+        } else { // 얼굴을 가리지 않는 높이에 놓음
+            val hy = footY - 1.61f * m; val top = hy - .24f * m; val low = hy + .24f * m; var y = s.y * (if (landscape()) .06f else .28f); if (y < low && y + tall > top) y = if (top - tall > dp(28)) top - tall else low; q.y = y.toInt()
+        }
+        input = root; if (!add(root, q)) return; ed.requestFocus(); h.postDelayed({ if (input === root) getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) }, 180)
     }
 }
 

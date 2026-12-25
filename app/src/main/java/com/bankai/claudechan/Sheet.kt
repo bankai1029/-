@@ -53,20 +53,22 @@ open class Sheet(c: Context, title: String, body: String? = null, scroll: Boolea
 }
 
 /** Gemini 키 넣는 창 */
-class KeySheet(a: Activity, done: () -> Unit) : Sheet(a, "Gemini 키 넣기", "대화는 구글 Gemini의 무료 등급으로 합니다. 결제 정보는 필요 없어요.\n\n1. 아래 버튼으로 구글 AI Studio를 열고 로그인\n2. ‘API 키 만들기’를 누르고 나온 키를 복사\n3. 여기에 붙여넣기") {
+class KeySheet(a: Activity, done: () -> Unit) : Sheet(a, "Gemini 키 넣기", "대화는 구글 Gemini의 무료 등급으로 합니다. 결제 정보는 필요 없어요.\n\n1. 아래 버튼으로 구글 AI Studio를 열고 로그인\n2. ‘API 키 만들기’를 누르고 나온 키를 복사\n3. 돌아와서 아래에 붙여넣기") {
     init {
         val p = Prefs(a); val main = Handler(Looper.getMainLooper())
         button("키 받으러 가기", false, false) { Launch.web(a, "https://aistudio.google.com/apikey") }
         val e = input("여기에 키 붙여넣기", p.key, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         val n = note("키는 이 폰에만 저장됩니다. 무료 등급에서는 보낸 대화가 구글의 서비스 개선에 쓰일 수 있으니, 민감한 이야기는 피해 주세요.")
         lateinit var ok: TextView; var busy = false
-        ok = add("확인하고 저장", true, false) {
-            val k = e.text.toString().trim(); if (busy || k.isEmpty()) return@add
-            val old = p.key; busy = true; ok.text = "확인하는 중…"; p.key = k
+        fun label() { ok.text = if (busy) "확인하는 중…" else if (e.text.isBlank()) "복사한 키 붙여넣기" else "확인하고 저장" }
+        ok = add("", true, false) {
+            if (e.text.isBlank()) { val c = a.getSystemService(android.content.ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(a)?.toString()?.trim(); if (c.isNullOrEmpty()) android.widget.Toast.makeText(a, "복사해 둔 게 없어요", android.widget.Toast.LENGTH_SHORT).show() else { e.setText(c.take(200)); e.setSelection(e.text.length) }; return@add }
+            val k = e.text.filterNot { it.isWhitespace() }.toString(); if (busy) return@add
+            val old = p.key; busy = true; label(); p.key = k
             Thread {
                 var err: Throwable? = null; try { Talk(a).check() } catch (x: Throwable) { err = x }
                 main.post {
-                    busy = false; ok.text = "확인하고 저장"
+                    busy = false; label()
                     // 키 자체가 틀린 게 아니라 인터넷이나 한도 문제면 저장은 해 둠
                     val x = err; val bad = x is TalkError && (x.code in 400..404)
                     if (x == null || !bad) { if (x != null) android.widget.Toast.makeText(a, "저장은 했지만 지금은 확인하지 못했어요 (인터넷이나 사용량 한도)", android.widget.Toast.LENGTH_LONG).show(); if (isShowing) dismiss(); done() }
@@ -74,6 +76,7 @@ class KeySheet(a: Activity, done: () -> Unit) : Sheet(a, "Gemini 키 넣기", "�
                 }
             }.start()
         }
+        label(); e.addTextChangedListener(object : android.text.TextWatcher { override fun beforeTextChanged(s: CharSequence?, x: Int, y: Int, z: Int) {}; override fun onTextChanged(s: CharSequence?, x: Int, y: Int, z: Int) {}; override fun afterTextChanged(s: android.text.Editable?) = label() })
         if (p.key.isNotEmpty()) button("키 지우기", false) { p.key = ""; android.widget.Toast.makeText(a, "키를 지웠어요", android.widget.Toast.LENGTH_SHORT).show() }
     }
 }

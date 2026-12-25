@@ -106,7 +106,7 @@ press("도시"); time.sleep(1); press("예: 서울", must=False); sh("input text
 press("메뉴에 넣을 앱"); time.sleep(3); press("~Clock", must=False); press("~Camera", must=False); shot("app_picked", .5); press("완료"); time.sleep(1); sh("input keyevent 4"); shot("home_apps", 2)
 
 # 배경화면 자리 정하기
-press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); press("~Photo taken", "bg.png", must=False, wait=3)
+press("배경화면"); shot("place_ask", 6); press("사진 고르기"); shot("photo_picker", 5); press("~Photo taken", "~bg.png", must=False, wait=3)
 i = shot("place_photo", 2); seen(i, "자리 정하기", (W * .3, H * .30, W * .7, H * .55)); sh(f"input swipe {int(W*.5)} {int(H*.6)} {int(W*.36)} {int(H*.63)} 700"); shot("place_moved", 2)
 press("배경화면으로 설정"); shot("wall_preview", 8)
 press("Set wallpaper", "~set wallpaper", "Apply", "~set", must=False); time.sleep(2); press("Home screen", "~home screen", "~home", must=False); time.sleep(3)
@@ -127,11 +127,16 @@ mem1 = sh(f"dumpsys meminfo {P}")
 # 시험용 키를 넣어 입력칸 확인 (가짜 키라서 '키가 거절당했다'는 대사가 정상), 폰을 새로 켠 것처럼 자동으로 뜨는지도 확인
 if prefs(key="test-key-not-real", boot=True, floating=True, shoes=True):
     sh("input keyevent 3"); time.sleep(2); print(sh(f"am broadcast -f 32 -a android.intent.action.BOOT_COMPLETED -p {P}")[-200:]); i = shot("boot", 8); seen(i, "켜질 때 자동", head())
-    fx, fy = body(); tap(fx, fy - 1.25 * m); time.sleep(2); menu(0); shot("float_input", 3); sh("input text hi"); b = window("클로드짱 입력"); print("입력칸", b, flush=True)
+    fx, fy = body(); tap(fx, fy - 1.25 * m); time.sleep(2); menu(0); shot("float_input", 3); seen(shot("float_input2", 1), "입력칸 위", head()); sh("input text hi"); b = window("클로드짱 입력"); print("입력칸", b, flush=True)
     if b: tap(b[2] - 60, (b[1] + b[3]) / 2)
     else: bad.append("입력칸")
     shot("float_asking", .3); shot("float_answer", 5)
     sh(f"am start -n {P}/.MainActivity"); shot("home_key", 6); press("클로드짱에게 할 말"); shot("home_keyboard", 3); sh("input text hello"); press("보내기"); shot("home_asking", .3); shot("home_answer", 5)
+
+    # 대화 기록 화면 (시험용 대화를 넣어서 확인)
+    t0 = int(time.time() * 1000) - 86400000; T = [(True, "오늘 뭐 먹지?"), (False, "점심 메뉴는 세 가지로 좁혔습니다. 국밥, 파스타, 그리고… 두 가지였습니다."), (True, "국밥 ㄱㄱ"), (False, "탁월한 선택입니다. 제가 고른 거나 다름없군요. 뜨거우니 조심하십시오.")]
+    prefs(floating=False); open("/tmp/t.json", "w").write(json.dumps([{"me": a, "t": b, "at": t0 + i * 60000} for i, (a, b) in enumerate(T)])); d = f"/data/data/{P}/files"; own = sh(f"stat -c %u:%g {d}").strip(); adb("push", "/tmp/t.json", d + "/talk.json"); sh(f"chown {own} {d}/talk.json; restorecon {d}/talk.json")
+    sh(f"am start -n {P}/.MainActivity"); time.sleep(6); press("대화 기록"); shot("history", 1.5)
 
     # 시간대와 날씨에 따른 방 모습: 지금 실제로 눈과 비가 오는 도시를 찾아서 확인
     C = {"Reykjavik": (64.15, -21.94), "Tromso": (69.65, 18.96), "Sapporo": (43.06, 141.35), "Anchorage": (61.22, -149.9), "Oslo": (59.91, 10.75), "Helsinki": (60.17, 24.94), "Seattle": (47.61, -122.33), "Vancouver": (49.28, -123.12), "Bergen": (60.39, 5.32), "London": (51.51, -.13),
@@ -145,7 +150,7 @@ if prefs(key="test-key-not-real", boot=True, floating=True, shoes=True):
         kv = dict(floating=False, weather=2 if city else 0)
         if city: kv.update(lat=C[city][0], lon=C[city][1], city=city)
         if city == "": continue
-        prefs(**kv); sh(f"date 1226{clock}2026.00"); sh(f"am start -n {P}/.MainActivity"); shot(name, 10)
+        prefs(**kv); sh(f"date 1226{clock}2026.00"); sh(f"am start -n {P}/.MainActivity"); shot(name, 18 if city else 9)
 
 mem = mem1; open(f"{OUT}/meminfo.txt", "w").write(mem); print("\n".join(l for l in mem.splitlines() if re.search(r"TOTAL|Graphics|Native Heap|EGL|GL ", l)), flush=True)
 open(f"{OUT}/top.txt", "w").write(sh("top -b -n 2 -d 3 | head -60")); open(f"{OUT}/windows.txt", "w").write(sh("dumpsys window windows"))

@@ -77,7 +77,7 @@ class MainActivity : Activity(), Body {
     }
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); handle(i) }
-    private fun handle(i: Intent) { if (i.action == TALK) h.postDelayed({ if (p.key.isEmpty()) needKey() else { ed.requestFocus(); getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) } }, 600) }
+    private fun handle(i: Intent) { if (i.action == ShortcutActivity.FLOAT) h.postDelayed({ if (!FloatService.running) toggleFloat() }, 700) else if (i.action == TALK) h.postDelayed({ if (p.key.isEmpty()) needKey() else { ed.requestFocus(); getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) } }, 600) }
 
     // ───────── 배치 ─────────
     private fun place() {
