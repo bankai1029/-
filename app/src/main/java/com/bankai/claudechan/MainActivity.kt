@@ -119,9 +119,9 @@ class MainActivity : Activity(), Body {
     private fun clear(on: Boolean) { val a = if (on) 0f else 1f; listOf(bar, side, top).forEach { it.animate().alpha(a).setDuration(180).start() } }
     override fun kiss(then: () -> Unit) {
         if (kissing) return
-        kissing = true; hideKeyboard(); brain.dismiss(); clear(true); stage.play(Act.KISS); stage.fly(Fly.KISS); stage.rush(3200)
-        h.postDelayed({ if (kissing) { brain.buzz(16); fx.kiss(root.width * .5f, root.height * .60f) } }, 1090); h.postDelayed({ then() }, 1430)
-        h.postDelayed({ if (kissing) { stage.fly(Fly.HOME); stage.landed { if (kissing) { settle(); if (!Poses.low(p)) stage.play(Act.LAND); if (!isPaused) brain.kissed() } } } }, 1960)
+        kissing = true; hideKeyboard(); brain.dismiss(); clear(true); stage.mood(Mood.CALM, 0f, 0f); stage.play(Act.KISS); stage.fly(Fly.KISS); stage.rush(3200)
+        stage.at(Act.KISS, 1.08f) { if (kissing) { brain.buzz(16); fx.kiss(root.width * .5f, root.height * .60f) } }; stage.at(Act.KISS, 1.42f) { then() }
+        stage.at(Act.KISS, 1.95f) { if (kissing) { stage.fly(Fly.HOME); stage.landed { if (kissing) { settle(); if (!Poses.low(p)) stage.play(Act.LAND); if (!isPaused) brain.kissed() } } } }
     }
     private var isPaused = true
     private fun settle() { kissing = false; clear(false) }

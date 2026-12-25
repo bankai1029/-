@@ -90,6 +90,7 @@ public:
 
     bool busy() const { return act_ != A_NONE; }
     int action() const { return act_; }
+    float actionTime() const { return actT; }        // 지금 동작을 시작한 지 몇 초
     bool calm() const;                               // 거의 안 움직이는 중(프레임을 낮춰도 됨)
     void head(float& x, float& y, float& r);         // 머리 화면 위치(왼쪽 위 기준)와 반지름
     void setSprite(int slot, int w, int h, const uint8_t* rgba);

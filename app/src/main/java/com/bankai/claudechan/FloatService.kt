@@ -217,7 +217,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c); if (!::view.isInitialized) return
-        closeMenu(); closeInput(false); glide?.cancel(); calmDown(); land = landscape(); resize(); refresh(); watch.turned(); follow()
+        closeMenu(); closeInput(false); glide?.cancel(); calmDown(); brain.dismiss(); land = landscape(); resize(); refresh(); watch.turned(); follow()
     }
 
     /** 큰 무대에서 하던 일을 그만두고 제자리로 */
@@ -267,10 +267,10 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         if (!shown || big.busy || dragging) { then(); return }
         closeMenu(); closeInput(); brain.dismiss(); glide?.end(); var went = false; val go = { if (!went) { went = true; then() } }
         big.open(false, {
-            stage.play(Act.KISS); stage.fly(Fly.KISS); stage.rush(3200)
-            h.postDelayed({ if (big.busy) { brain.buzz(16); big.fx.kiss(big.root.width * .5f, big.root.height * .60f) } }, 1090)
-            h.postDelayed({ go() }, 1430)
-            h.postDelayed({ if (big.busy) { stage.fly(Fly.HOME); stage.landed { if (big.busy) { if (!Poses.low(p)) stage.play(Act.LAND); big.close { brain.kissed() } } } } }, 1960)
+            stage.mood(Mood.CALM, 0f, 0f); stage.play(Act.KISS); stage.fly(Fly.KISS); stage.rush(3200)
+            stage.at(Act.KISS, 1.08f) { if (big.busy) { brain.buzz(16); big.fx.kiss(big.root.width * .5f, big.root.height * .60f) } }
+            stage.at(Act.KISS, 1.42f) { go() }
+            stage.at(Act.KISS, 1.95f) { if (big.busy) { stage.fly(Fly.HOME); stage.landed { if (big.busy) { if (!Poses.low(p)) stage.play(Act.LAND); big.close { brain.kissed() } } } } }
         }, { go() })
     }
 
@@ -350,7 +350,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         val g = menu; val mq = mp
         if (g != null && mq != null) {
             // 아래쪽 자리가 좁으면 옆으로 넓게 펼침
-            val low = s.y - dp(if (land) 10 else 28); val high = dp(if (land) 8 else 30); val rows = ((low - bottom - dp(6)) / dp(CELL_H)).toInt().coerceIn(if (land) 3 else 2, 4); g.columnCount = ((g.childCount + rows - 1) / rows).coerceAtMost(4)
+            val low = s.y - dp(if (land) 10 else 28); val high = dp(if (land) 8 else 30); val rows = ((low - bottom - dp(6)) / dp(CELL_H)).toInt().coerceIn(2, 4); g.columnCount = ((g.childCount + rows - 1) / rows).coerceAtMost(if (land) 6 else 4)
             g.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED); val gap = .30f * m
             mq.x = (if (right) hx + gap else hx - gap - g.measuredWidth).toInt().coerceIn(dp(4), (s.x - g.measuredWidth - dp(4)).coerceAtLeast(dp(4))); mq.y = (bottom + dp(6)).toInt().coerceIn(high, (low - g.measuredHeight).coerceAtLeast(high)); if (g.parent != null) wm.updateViewLayout(g, mq)
         }

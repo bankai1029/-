@@ -153,7 +153,7 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     fun openClaude() {
         poke(); val has = Launch.hasClaude(b.ctx)
         if (p.kiss && place != Place.WALL && has) { goClaude(); return }
-        say(if (has) Lines.openClaude() else Lines.noClaude()); h.postDelayed({ if (on) goClaude() }, if (has) 1500 else 2600)
+        val l = if (has) Lines.openClaude() else Lines.noClaude(); say(l); h.postDelayed({ if (on) goClaude() }, if (has) 1500 else Speech(l.text).ms + 500)
     }
     private fun goClaude() { if (p.kiss && place != Place.WALL) b.kiss { b.leaveFor { Launch.claude(b.ctx) } } else b.leaveFor { Launch.claude(b.ctx) } }
     /** 뽀뽀하고 제자리로 돌아온 뒤 */

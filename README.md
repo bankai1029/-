@@ -38,7 +38,7 @@ host/                 리눅스에서 엔진만 돌려 그림으로 확인하는
 
 - 대사: `Lines.kt` · 성격과 대화 규칙: `Talk.kt` · 동작: `act.cpp`
 - 모델을 바꾸면 `python3 tools/convert_model.py` 실행
-- `main`에 올리면 GitHub Actions가 빌드하고, 가상 폰(안드로이드 11, 14)에서 눌러 본 뒤 릴리스에 올립니다.
+- `main`에 올리면 GitHub Actions가 빌드하고, 가상 폰(안드로이드 11, 14, 16)에서 눌러 본 뒤 릴리스에 올립니다.
 
 ## 도움받은 것
 

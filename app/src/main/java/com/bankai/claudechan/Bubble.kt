@@ -96,16 +96,7 @@ class BubbleView(ctx: Context, private val maxW: Int) : View(ctx) {
     private var fitted = -1
     private fun done(l: StaticLayout, side: Int, under: Int) = setMeasuredDimension(l.width + px * 2 + side + dp(3), l.getLineBottom(min(l.lineCount, lines) - 1) + py * 2 + under + dp(4))
 
-    /** 낱말 중간에서 줄이 끊기지 않게, 폭에 맞춰 띄어쓰기를 줄바꿈으로 바꿈 (글자 수는 그대로) */
-    private fun fit(t: String, w: Int): String {
-        val o = StringBuilder(t); var start = 0; var gap = -1
-        for (i in 0..t.length) {
-            val c = if (i == t.length) ' ' else t[i]; if (c != ' ' && c != '\n') continue
-            if (gap >= start && tp.measureText(t, start, i) > w) { o.setCharAt(gap, '\n'); start = gap + 1 }
-            if (c == '\n') { start = i + 1; gap = -1 } else gap = i
-        }
-        return o.toString()
-    }
+    private fun fit(t: String, w: Int) = wrapWords(t, w.toFloat(), tp)
 
     private fun build(s: CharSequence, w: Int) = StaticLayout.Builder.obtain(s, 0, s.length, tp, w).setLineSpacing(0f, 1.16f).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build()
 

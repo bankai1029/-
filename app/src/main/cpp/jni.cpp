@@ -52,6 +52,7 @@ FN(void, cmd)(JNIEnv*, jobject, jlong h, jint op, jfloat a, jfloat b, jfloat c) 
 FN(void, speak)(JNIEnv* env, jobject, jlong h, jstring s, jfloat unit) { const char* c = env->GetStringUTFChars(s, nullptr); E->speak(c, unit); env->ReleaseStringUTFChars(s, c); }
 FN(jint, hit)(JNIEnv*, jobject, jlong h, jfloat x, jfloat y, jfloat slack) { return E->hit(x, y, slack); }
 FN(jint, action)(JNIEnv*, jobject, jlong h) { return E->action(); }
+FN(jfloat, actionTime)(JNIEnv*, jobject, jlong h) { return E->actionTime(); }
 FN(jboolean, flying)(JNIEnv*, jobject, jlong h) { return E->flying(); }
 FN(jboolean, calm)(JNIEnv*, jobject, jlong h) { return E->calm(); }
 FN(void, head)(JNIEnv* env, jobject, jlong h, jfloatArray o) { float v[3]; E->head(v[0], v[1], v[2]); env->SetFloatArrayRegion(o, 0, 3, v); }

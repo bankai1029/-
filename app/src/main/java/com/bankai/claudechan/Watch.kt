@@ -101,8 +101,13 @@ class Watch(private val c: Context, private val cb: Callback) {
             val end = now() + wait
             while (im == null && now() < end) { Thread.sleep(24); im = r.acquireLatestImage() }
             if (im == null) { if (keepOn) return buf; if (++misses >= 3) { keepOn = true; v.surface = r.surface }; return null } // 붙일 때마다 새 그림을 안 주는 기기에서는 계속 붙여 둠
-            misses = 0; val i = im; val pl = i.planes[0]; val bw = pl.rowStride / pl.pixelStride; val b = buf?.takeIf { it.width == bw && it.height == i.height } ?: Bitmap.createBitmap(bw, i.height, Bitmap.Config.ARGB_8888).also { buf = it }
-            pl.buffer.rewind(); b.copyPixelsFromBuffer(pl.buffer); return b
+            misses = 0; var b: Bitmap? = null
+            while (true) { // 막 붙였을 때는 새까만 그림이 먼저 오는 폰이 있어서, 까맣지 않은 그림이 올 때까지 조금 더 기다림
+                val i = im
+                if (i != null) { val pl = i.planes[0]; val bw = pl.rowStride / pl.pixelStride; b = buf?.takeIf { it.width == bw && it.height == i.height } ?: Bitmap.createBitmap(bw, i.height, Bitmap.Config.ARGB_8888).also { buf = it }; pl.buffer.rewind(); b.copyPixelsFromBuffer(pl.buffer); i.close(); im = null; if (!dark(b)) break }
+                if (now() > end) break; Thread.sleep(24); im = r.acquireLatestImage()
+            }
+            return b
         } catch (e: Exception) { Log.w("claudechan", "화면 한 장을 못 받음: $e"); return null } finally { try { im?.close(); if (!keepOn) v.surface = null } catch (_: Exception) {} }
     }
     /** 물어볼 때 쓸 화면 한 장 */
@@ -124,7 +129,7 @@ class Watch(private val c: Context, private val cb: Callback) {
             hits = if (hot >= a || (sense == 2 && warm >= z)) hits + 1 else 0; mild = if (sense > 0 && warm >= z) mild + 1 else 0
             if (hits >= 2) { hits = 0; mild = 0; restUntil = now() + 6000; main.post { if (on) cb.onLewd(2) }; plan(6100) }
             else if (hits == 0 && mild >= 2) { mild = 0; restUntil = now() + 90_000; main.post { if (on) cb.onLewd(1) }; plan(90_100) }
-            else plan(if (hits > 0 || mild > 0) 500 else 1700) // 의심스러우면 곧 한 번 더 확인
+            else plan(if (hits > 0 || mild > 0) 500 else 2000) // 의심스러우면 곧 한 번 더 확인
         }
     }
     private val out = FloatArray(6); private val spot = IntArray(4)

@@ -265,7 +265,7 @@ object Lines {
     fun eyesOn() = Line("이제 화면 같이 볼게요. 이상한 거 나오면 제가 막을 거예요.", Mood.SMUG, Act.SALUTE)
     fun eyesOff() = Line("눈 감았어요. 이제 안 봐요. …실눈도 안 떴어요.", Mood.SMILE, Act.NOD)
     fun eyesOffer() = Line("저 지금 눈 감고 있어요. 이 말풍선을 톡 누르면 뜰게요.", Mood.CALM)
-    fun eyesFail() = Line("화면이 안 보여요. 허락 창에서 시작을 눌러 줘야 보여요.", Mood.SAD, Act.SHAKE)
+    fun eyesFail() = Line("화면이 안 보여요. 안드로이드 창에서 허락해 줘야 보여요.", Mood.SAD, Act.SHAKE)
     fun shotFail() = Line("화면을 못 받았어요. 한 번만 다시 해 줄래요?", Mood.SAD, Act.SHAKE)
     fun shotDark() = Line("까맣게만 보여요. 이 앱은 화면을 못 보게 막아 뒀나 봐요.", Mood.SAD, Act.SHAKE)
     fun block(): Line = pick("block",
@@ -293,7 +293,7 @@ object Lines {
     /** 뽀뽀하고 돌아온 뒤 */
     fun kissed(): Line = pick("kissed",
         Line("…히히, 성공했다.", Mood.SHY), Line("다녀와요! 친정에 안부 전해 주고요.", Mood.SMILE, Act.WAVE), Line("한 번만이에요. …다음에 또 해 줄게요.", Mood.SHY, Act.CHEEKS), Line("이 부딪칠 뻔했다. 완벽했죠?", Mood.SMUG))
-    fun noClaude() = Line("Claude 앱이 안 보여요. 제가 못 찾는 게 아니라 진짜 없는 거예요. 웹으로 열게요!", Mood.SURPRISED, Act.LOOK_AROUND)
+    fun noClaude() = Line("Claude 앱이 안 보여요! 진짜예요. 웹으로 열게요.", Mood.SURPRISED, Act.LOOK_AROUND)
     fun openApp(n: String): Line = pick("app", Line("$n 갈 거예요? 같이 가요.", Mood.SMILE, Act.PRESENT), Line("$n, 제가 열어 줄게요. 짠.", Mood.SMUG, Act.PRESENT))
     fun shoesOff(): Line = pick("so", Line("신발 벗었어요. …키 작아졌다고 하지 마요.", Mood.SHY, Act.HOP), Line("집에 왔으니까 벗어야죠. 아, 편하다.", Mood.SMILE))
     fun shoesOn(): Line = pick("sn", Line("신었어요! 왼쪽, 오른쪽… 맞죠?", Mood.SMUG, Act.NOD), Line("나갈 준비 끝! 우리 어디 가요?", Mood.SMILE))

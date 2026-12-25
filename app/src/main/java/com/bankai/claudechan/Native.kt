@@ -21,6 +21,8 @@ object Native {
     @JvmStatic external fun hit(h: Long, x: Float, y: Float, slack: Float): Int
     @JvmStatic external fun action(h: Long): Int
     @JvmStatic external fun calm(h: Long): Boolean
+    /** 지금 동작을 시작한 지 몇 초 */
+    @JvmStatic external fun actionTime(h: Long): Float
     /** 화면 쪽으로 튀어나와 있거나 오가는 중 */
     @JvmStatic external fun flying(h: Long): Boolean
     @JvmStatic external fun head(h: Long, out: FloatArray)

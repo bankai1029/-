@@ -60,6 +60,7 @@ void Engine::face(Ctl& c, float dt) {
     c.lid += .22f * (1 - en_);
     // 말하기
     float tgt[5] = {}, open = 0; if (!talk_.empty()) { talkT += dt; int i = int(talkT / talkU); if (i >= (int)talk_.size()) talk_.clear(); else { static const char* K = "aiueo"; const char* q = strchr(K, talk_[i]); float f = talkT / talkU - i; if (q && *q) { tgt[q - K] = .74f * std::sin(PI * std::min(1.f, f * .8f + .2f)); open = 1; } } }
+    if (act_ == A_KISS) talk_.clear();   // 입을 맞추는 동안엔 말을 멈춤
     talkW += ((talk_.empty() ? 0 : 1) - talkW) * (1 - std::exp(-dt * 6)); (void)open;
     for (int i = 0; i < 5; i++) { mouth[i] += (tgt[i] - mouth[i]) * (1 - std::exp(-dt * 26)); m[MF_A + i] += mouth[i] * (1 - .8f * sat(m[MF_SMILE])); }
     c.hdP += 1.6f * talkW * std::sin(time * 5.1f) * std::sin(time * 1.7f); c.hdR += 1.4f * talkW * std::sin(time * 2.3f); c.chP -= .6f * talkW * std::sin(time * 3.1f);

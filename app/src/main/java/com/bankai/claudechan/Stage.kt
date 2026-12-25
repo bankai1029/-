@@ -80,6 +80,10 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     fun play(act: Int, speed: Float = 1f) = cmd(Native.PLAY, act.toFloat(), speed)
     fun mood(m: Int, strength: Float, sec: Float) = cmd(Native.MOOD, m.toFloat(), strength, sec)
     fun fly(kind: Float, now: Boolean = false) { rush(1200); cmd(Native.FLY, kind, if (now) 1f else 0f) }
+    /** 동작이 t 초에 이르면 실행 (메인 스레드). 폰이 느려도 그림과 어긋나지 않는다 */
+    fun at(act: Int, t: Float, f: () -> Unit) { val m = Handler(android.os.Looper.getMainLooper()); val t0 = System.nanoTime(); h.post(object : Runnable {
+        var seen = false
+        override fun run() { val on = glOk && visible && Native.action(nat) == act; if (on) seen = true; val s = (System.nanoTime() - t0) / 1e9f; if (s > t * 3 + 1 || (seen && !on) || (!seen && s > 1) || (on && Native.actionTime(nat) >= t)) m.post(f) else h.postDelayed(this, 8) } }) }
     /** 제자리로 다 돌아온 뒤에 실행 (메인 스레드) */
     fun landed(f: () -> Unit) { val m = Handler(android.os.Looper.getMainLooper()); val end = System.nanoTime() + 2_500_000_000L; h.post(object : Runnable { override fun run() { if (glOk && visible && Native.flying(nat) && System.nanoTime() < end) h.postDelayed(this, 12) else m.post(f) } }) }
 

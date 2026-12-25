@@ -91,12 +91,12 @@ def during(cmd, name, after):
 
 
 # ───────── 움직이는 화면 찍기 ─────────
-def film(name, sec, act, cols=9, rows=2, crop=None):
+def film(name, sec, act, cols=9, rows=2, crop=None, size=f"{W//2}x{H//2}"):
     """act 를 하는 동안 화면을 녹화해서 장면들을 (시각, 그림) 으로 돌려주고, 한눈에 보는 그림도 남김"""
     if not shutil.which("ffmpeg"): act(); time.sleep(sec); return []
-    q = subprocess.Popen(["adb", "shell", f"screenrecord --time-limit {sec} --bit-rate 10000000 /sdcard/f.mp4"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.2); act(); q.wait(timeout=sec + 60); time.sleep(.5)
+    q = subprocess.Popen(["adb", "shell", f"screenrecord --time-limit {sec} --size {size} --bit-rate 3000000 /sdcard/f.mp4"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT); time.sleep(1.2); act(); q.wait(timeout=sec + 60); time.sleep(.5)
     d = f"/tmp/film_{name}"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); adb("pull", "/sdcard/f.mp4", d + "/f.mp4", t=120)
-    r = subprocess.run(["ffmpeg", "-v", "info", "-i", d + "/f.mp4", "-vsync", "0", "-vf", f"scale=720:-2,showinfo", "-q:v", "3", d + "/%04d.jpg"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode("utf-8", "replace")
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", d + "/f.mp4", "-vsync", "0", "-vf", f"scale={2 * int(size.split('x')[0])}:-2,showinfo", "-q:v", "3", d + "/%04d.jpg"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout.decode("utf-8", "replace")
     t = [float(x) for x in re.findall(r"pts_time:\s*([\d.]+)", r)]; fs = sorted(glob.glob(d + "/*.jpg")); print("녹화", name, len(fs), "장면", flush=True)
     if not fs: return []
     k = [int(i * (len(fs) - 1) / max(1, cols * rows - 1)) for i in range(min(len(fs), cols * rows))]; ims = [Image.open(fs[i]).convert("RGB") for i in k]; ims = [i.crop(crop) if crop else i for i in ims]; w = 230; h = int(ims[0].height * w / ims[0].width)
@@ -154,13 +154,13 @@ d.ellipse((470, 220, 610, 360), fill=(255, 246, 220)); d.polygon([(0, H), (0, 10
 im.save("/tmp/bg.png"); sh("mkdir -p /sdcard/Pictures"); adb("push", "/tmp/bg.png", "/sdcard/Pictures/bg.png"); sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/bg.png")
 
 # 앱 화면
-print(sh(f"am start -W -n {P}/.MainActivity"), flush=True); i = shot("home_first", 6); seen(i, "앱 화면", (W * .16, H * .14, W * .56, H * .40))
+print(sh(f"am start -W -n {P}/.MainActivity"), flush=True); shot("home_first", 6)
 for _ in range(10):
     if any("뭐라고 부를까요" in x[0] for x in nodes()): break
     time.sleep(1.5)
-shot("ask_nick"); press("예: 반카이", must=False); sh("input text Bankai"); time.sleep(1); press("이렇게 불러 줘"); shot("got_nick", 2.5); time.sleep(4)
-tap(W * .36, H * .25); shot("tap_head", 3.0)
-during(f"input swipe {int(W*.30)} {int(H*.20)} {int(W*.44)} {int(H*.20)} 3500", "pat", 2.2); shot("pat_after", 2.5)
+shot("ask_nick"); press("예: 반카이", must=False); sh("input text Bankai"); time.sleep(1); press("이렇게 불러 줘"); seen(shot("got_nick", 2.5), "앱 화면", (W * .16, H * .14, W * .56, H * .40)); time.sleep(4)
+tap(W * .36, H * .165); shot("tap_head", 3.0)
+during(f"input swipe {int(W*.30)} {int(H*.165)} {int(W*.44)} {int(H*.165)} 3500", "pat", 2.2); shot("pat_after", 2.5)
 press("신발 벗기"); shot("shoes_off", 3); press("신발 신기", must=False)
 press("대화하려면 Gemini 키 넣기", "~Gemini"); shot("key_sheet", 1.5)
 press("여기에 키 붙여넣기"); sh("input text test-key-not-real"); time.sleep(1); press("확인하고 저장"); shot("key_bad", 6)
@@ -169,8 +169,14 @@ sh(f"am start -n {P}/.MainActivity"); time.sleep(3)
 film("home_kiss", 11, lambda: press("Claude 열기", wait=0)); shot("home_kiss_after", 1); sh("input keyevent 3"); time.sleep(1); sh(f"am start -n {P}/.MainActivity"); seen(shot("home_back", 3), "뽀뽀하고 돌아온 방", (W * .16, H * .14, W * .56, H * .40))
 
 # 포즈
-press("포즈"); shot("pose_pick", 6); press("브이"); i = shot("pose_v", 2); press("의자에 앉기", must=False) or (sh("input swipe 650 1400 60 1400 400"), time.sleep(1), sh("input swipe 650 1400 60 1400 400"), time.sleep(1), press("의자에 앉기")); shot("pose_sit", 2.5)
-sh("input swipe 60 1400 650 1400 300"); sh("input swipe 60 1400 650 1400 300"); time.sleep(1); press("허리에 손", "뒷짐"); time.sleep(1.5); press("직접 만들기"); i = shot("pose_edit", 2.5)
+def strip(name):
+    """옆으로 넘기며 포즈를 찾아 누름"""
+    for d in (0, 1, 1, 1, 1, -1, -1, -1, -1, -1):
+        if d: sh(f"input swipe {600 if d > 0 else 150} 1330 {150 if d > 0 else 600} 1330 700"); time.sleep(.8)
+        b = next((x[3] for x in nodes() if x[1] == name), None)
+        if b and b[0] >= 0 and b[2] <= W and b[2] - b[0] > 140: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(1); return True
+    print("못 찾음", name, flush=True); bad.append("포즈 " + name); return False
+press("포즈"); shot("pose_pick", 6); strip("브이"); i = shot("pose_v", 2); strip("의자에 앉기"); shot("pose_sit", 2.5); strip("허리에 손"); time.sleep(1.5); press("직접 만들기"); i = shot("pose_edit", 2.5)
 b = next((x[3] for x in nodes() if x[0] == "왼쪽 손"), None); check(b is not None, "포즈 만들기 화면")
 # 화면 왼쪽 손의 동그라미를 찾아 위로 끌기: 엔진이 알려 준 자리 대신 그림에서 주황 테두리 흰 동그라미를 찾음
 a = np.asarray(i).astype(int); white = (a.min(2) > 235); ys, xs = np.nonzero(white[int(H * .30):int(H * .62), int(W * .15):int(W * .46)])
@@ -213,15 +219,24 @@ prefs(pose=0, poseBox=""); boot(); time.sleep(8)
 sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19"); shot("float_low", 4); sh("dumpsys battery reset"); time.sleep(2)
 
 # 가로 화면에서도 보이는지 (유튜브 전체 화면처럼)
-sh("am start -a android.settings.SETTINGS"); time.sleep(3); sh("cmd window user-rotation lock 1; wm user-rotation lock 1; settings put system user_rotation 1"); i = shot("landscape", 6); b = window("클로드짱"); print("가로 창", b, i.size, flush=True)
-if b and i.width > i.height: k = (b[3] - b[1]) / 2.08; x, y = (b[0] + b[2]) / 2, b[3] - .07 * k; seen(i, "가로 화면", (x - .2 * k, y - 1.8 * k, x + .2 * k, y - 1.35 * k)); tap(x, y - 1.25 * k); shot("landscape_menu", 2.5); film("landscape_kiss", 9, lambda: menu("Claude"))
+def turn(r): sh(f"settings put system accelerometer_rotation 0; cmd window user-rotation lock {r}; wm user-rotation lock {r}; settings put system user_rotation {r}")
+sh("am start -a android.intent.action.VIEW -d https://example.com"); time.sleep(5); turn(1); i = shot("landscape", 5); b = window("클로드짱"); print("가로 창", b, i.size, flush=True)
+if b and i.width > i.height:
+    k = (b[3] - b[1]) / 2.08; x, y = (b[0] + b[2]) / 2, b[3] - .07 * k; seen(i, "가로 화면", (x - .2 * k, y - 1.8 * k, x + .2 * k, y - 1.35 * k)); tap(x, y - 1.25 * k); shot("landscape_menu", 2.5); menu("Claude")
+    for _ in range(40):
+        if window("클로드짱 무대"): break
+        time.sleep(.2)
+    for q in range(4): shot(f"landscape_kiss{q}")
+    time.sleep(4)
 else: bad.append("가로 화면에서 안 보임")
-sh("cmd window user-rotation lock 0; wm user-rotation lock 0; settings put system user_rotation 0"); time.sleep(3); sh("input keyevent 3"); seen(shot("portrait_back", 4), "세로로 돌아옴", head())
+turn(0); time.sleep(3); sh("input keyevent 3"); seen(shot("portrait_back", 4), "세로로 돌아옴", head())
 mem1 = sh(f"dumpsys meminfo {P}")
 
 # 화면 보기: 야하지 않은 추상 무늬인데 판별기가 착각하는 그림을 배경에 깔아서 확인
-guard = True; put(HERE + "/abstract.jpg", "wall.jpg"); prefs(boot=True, floating=True, guard=2, sense=1, photo=7, fx=.84, fy=.30, chatty=0); sh("settings put global policy_control null*"); boot(); shot("eyes_closed", 9)
-poke(); shot("eyes_menu"); menu("눈"); shot("consent", 2.5); press("Start now", "Start", "~start", "시작", must=False, wait=1) or (sh(f"appops set {P} PROJECT_MEDIA allow"), sh("input keyevent 4"), time.sleep(1), poke(), menu("눈")); sh("input keyevent 3")
+guard = True; put(HERE + "/abstract.jpg", "wall.jpg"); prefs(boot=True, floating=True, guard=2, sense=1, photo=7, fx=.84, fy=.30, chatty=0, ws=.2, wx=.1, wy=.02)
+sh(f"am start -n {P}/.PlaceActivity"); time.sleep(6); press("배경화면으로 설정"); time.sleep(6); press("Set wallpaper", "~set wallpaper", "Apply", "~set", must=False); time.sleep(2); press("Home screen", "~home screen", "~home", must=False); time.sleep(3)
+boot(); shot("eyes_closed", 9)
+poke(); shot("eyes_menu"); menu("눈"); shot("consent", 2.5); press("Start now", "Share screen", "Start", "시작", must=False, wait=1) or (sh(f"appops set {P} PROJECT_MEDIA allow"), sh("input keyevent 4"), time.sleep(1), poke(), menu("눈")); sh("input keyevent 3")
 for _ in range(40):
     if window("클로드짱 무대"): break
     time.sleep(.5)
@@ -237,7 +252,7 @@ for _ in range(28):
     if window("클로드짱 말풍선"): break
     time.sleep(.5)
 check(window("클로드짱 말풍선") is not None, "켠 앱에 한마디"); shot("apptalk", 2); time.sleep(6); sh("input keyevent 3"); time.sleep(1)
-poke(); menu("화면 묻기"); shot("ask_consent", 2.5); press("Start now", "Start", "~start", "시작", must=False, wait=0); shot("ask_shot", 5); b = window("클로드짱 입력"); check(b is not None, "화면 보여 주는 입력칸")
+poke(); menu("화면 묻기"); shot("ask_consent", 2.5); press("Start now", "Share screen", "Start", "시작", must=False, wait=0); shot("ask_shot", 5); b = window("클로드짱 입력"); check(b is not None, "화면 보여 주는 입력칸")
 if b: tap(b[2] - 60, b[3] - 60); shot("ask_answer", 5)
 
 # 입력칸 확인
