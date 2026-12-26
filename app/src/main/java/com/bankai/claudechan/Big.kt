@@ -83,12 +83,15 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
     }
     fun hush() { bubble?.let { b -> b.animate().alpha(0f).setDuration(120).start() } }
 
-    /** 아래쪽 단추들 */
+    /** 아래쪽 단추들. 가로 화면에서는 뻗은 팔을 가리지 않게 맨 아래에 한 줄로 */
     fun buttons(l: List<Pair<String, () -> Unit>>) {
-        panel?.let { root.removeView(it) }; val land = root.width > root.height; val right = (shield?.x ?: .5f) >= .55f
-        val c = ui.col { gravity = Gravity.CENTER_HORIZONTAL; alpha = 0f; translationY = dp(24).toFloat() }
-        l.forEachIndexed { i, (t, f) -> val r = ui.dp(24).toFloat(); c.addView(ui.text(t, 15.5f, if (i == 0) C.paper else C.ink, true).apply { gravity = Gravity.CENTER; setPadding(dp(22), 0, dp(22), 0); background = touchable(round(if (i == 0) C.orange else 0xF5FFFCF7.toInt(), r), r, if (i == 0) 0x44FFFFFF else 0x22D8663F); setOnClickListener { f() } }, lp(ui.dp(230), ui.dp(48)) { topMargin = if (i == 0) 0 else ui.dp(9) }) }
-        root.addView(c, FrameLayout.LayoutParams(WRAP, WRAP, if (land) Gravity.BOTTOM or (if (right) Gravity.RIGHT else Gravity.LEFT) else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { if (land) { leftMargin = ui.dp(44); rightMargin = ui.dp(44); bottomMargin = ui.dp(20) } else bottomMargin = ui.dp(64) }); panel = c; c.animate().alpha(1f).translationY(0f).setDuration(220).start()
+        panel?.let { root.removeView(it) }; val land = root.width > root.height
+        val c = (if (land) ui.row() else ui.col()).apply { gravity = Gravity.CENTER_HORIZONTAL; alpha = 0f; translationY = dp(24).toFloat() }
+        l.forEachIndexed { i, (t, f) ->
+            val r = ui.dp(24).toFloat(); val b = ui.text(t, if (land) 14.5f else 15.5f, if (i == 0) C.paper else C.ink, true).apply { gravity = Gravity.CENTER; maxLines = 1; val x = dp(if (land) 8 else 22); setPadding(x, 0, x, 0); background = touchable(round(if (i == 0) C.orange else 0xF5FFFCF7.toInt(), r), r, if (i == 0) 0x44FFFFFF else 0x22D8663F); setOnClickListener { f() } }
+            c.addView(b, if (land) lp(ui.dp(152), ui.dp(46)) { leftMargin = if (i == 0) 0 else ui.dp(9) } else lp(ui.dp(230), ui.dp(48)) { topMargin = if (i == 0) 0 else ui.dp(9) })
+        }
+        root.addView(c, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = ui.dp(if (land) 20 else 64) }); panel = c; c.animate().alpha(1f).translationY(0f).setDuration(220).start()
     }
     fun noButtons() { panel?.let { c -> panel = null; c.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(c) }.start() } }
 }
