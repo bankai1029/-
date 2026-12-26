@@ -1,0 +1,10 @@
+name: 속도
+on: { push: { branches: [lab2] } }
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          lscpu | grep -E "Model name|MHz|L1d|L2"
+          clang++ -std=c++17 -O3 -ffast-math -march=armv8.2-a+fp16 bench.cpp -o b && ./b; clang++ -std=c++17 -O3 -ffast-math -march=armv8.2-a+fp16 -c eye_fast.cpp -o f.o; clang++ -std=c++17 -O3 -ffast-math eye_test.cpp eye.cpp f.o -o t; for k in 1 2 3; do ./t eye.dat -0 abstract.jpg abstract.jpg abstract.jpg abstract.jpg abstract.jpg abstract.jpg; done
