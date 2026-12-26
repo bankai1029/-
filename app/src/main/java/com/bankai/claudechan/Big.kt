@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -23,6 +24,9 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
         private set
     private var panel: View? = null
     private var up = false; private var ready = false
+    /** 무대를 깔거나 치울 때마다 달라지는 번호. 늦게 도착한 예전 일이 새로 깐 무대를 건드리지 못하게 함 */
+    var turn = 0
+        private set
     /** 가로막고 서 있는 자리. 말풍선과 단추를 여기에 맞춘다 */
     var shield: Shield? = null
     /** 큰 무대를 쓰는 중 */
@@ -38,27 +42,29 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
     /** quick: 작은 창이 비워지기를 기다리지 않고 바로 시작 (급할 때. 처음 0.06초는 제자리에서 움츠리는 동작이라 티가 안 남) */
     fun open(onReady: () -> Unit, onFail: () -> Unit, quick: Boolean = false) {
         if (up) { onFail(); return }
-        up = true; ready = false; view.arrange = { _, _ -> if (ready) null else same() }; stage.big.show = true; stage.rush(1500)
+        val me = ++turn; up = true; ready = false; view.arrange = { _, _ -> if (ready) null else same() }; stage.big.show = true; stage.rush(1500)
         if (!add(root)) { up = false; stage.big.show = false; onFail(); return }
-        val late = Runnable { if (up && !ready) { kill(); onFail() } }; h.postDelayed(late, 1500)
-        view.after(1) { root.postOnAnimation { if (up && !ready) {
+        val late = Runnable { if (me == turn && !ready) { kill(); onFail() } }; h.postDelayed(late, 1500)
+        view.after(1) { next { if (me == turn && !ready) {
             h.removeCallbacks(late); ready = true; stage.main.show = false
             // 작은 창이 비워진 게 화면에 나간 다음에 움직이기 시작해야, 느린 폰에서도 둘로 겹쳐 보이지 않음
-            var went = false; val go = { if (up && !went) { went = true; onReady() } }; if (quick) go() else { small.whenBlank(go); h.postDelayed(go, 300) }
+            var went = false; val go = { if (me == turn && !went) { went = true; onReady() } }; if (quick) go() else { small.whenBlank(go); h.postDelayed(go, 300) }
         } } }
     }
 
     /** 작은 창으로 돌아감. 부르기 전에 작은 창을 알맞은 자리와 크기로 맞춰 둔다 */
     fun close(done: () -> Unit) {
         if (!up) { done(); return }
-        var fin = false; val end = { if (!fin && up) { fin = true; kill(); done() } }
-        small.post { if (up) { stage.main.show = true; stage.rush(600); small.after(2) { root.postOnAnimation { end() } } } }; h.postDelayed({ end() }, 1200)
+        val me = turn; val end = { if (me == turn) { kill(); done() } }
+        small.post { if (me == turn) { stage.main.show = true; stage.rush(600); small.after(2) { next { end() } } } }; h.postDelayed({ end() }, 1200)
     }
+    /** 다음 프레임에. 뷰에 맡기면, 이미 치운 뷰는 다시 붙을 때까지 미뤄 두었다가 엉뚱한 때에 실행함 */
+    private fun next(f: () -> Unit) { Choreographer.getInstance().postFrameCallback { f() } }
 
     /** 바로 치움 */
     fun kill() {
         if (!up) return
-        up = false; ready = false; h.removeCallbacksAndMessages(null); view.forget(); small.forget(); stage.main.show = true; stage.big.show = false; shield = null; fx.stop(); clear(); remove(root)
+        turn++; up = false; ready = false; h.removeCallbacksAndMessages(null); view.forget(); small.forget(); stage.main.show = true; stage.big.show = false; shield = null; fx.stop(); clear(); remove(root)
     }
     private fun clear() { bubble?.let { root.removeView(it) }; bubble = null; panel?.let { root.removeView(it) }; panel = null }
 

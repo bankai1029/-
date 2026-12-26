@@ -275,9 +275,10 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         closeMenu(); closeInput(); brain.dismiss(); glide?.end(); var went = false; val go = { if (!went) { went = true; then() } }
         big.open({
             stage.mood(Mood.CALM, 0f, 0f); stage.play(Act.KISS); stage.fly(Fly.KISS); stage.rush(3200)
-            stage.at(Act.KISS, 1.08f) { if (big.busy) { brain.buzz(16); big.fx.kiss(big.root.width * .5f, big.root.height * .60f) } }
+            val id = big.turn
+            stage.at(Act.KISS, 1.08f) { if (big.turn == id) { brain.buzz(16); big.fx.kiss(big.root.width * .5f, big.root.height * .60f) } }
             stage.at(Act.KISS, 1.42f) { go() }
-            stage.at(Act.KISS, 1.95f) { if (big.busy) { stage.fly(Fly.HOME); stage.landed { if (big.busy) { if (!Poses.low(p)) stage.play(Act.LAND); big.close { brain.kissed() } } } } }
+            stage.at(Act.KISS, 1.95f) { if (big.turn == id) { stage.fly(Fly.HOME); stage.landed { if (big.turn == id) { if (!Poses.low(p)) stage.play(Act.LAND); big.close { brain.kissed() } } } } }
         }, { go() })
     }
 
@@ -298,6 +299,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
             bh.postDelayed({ big.buttons(listOf("알았어, 안 볼게" to { unblock(0) }, "이번만 봐줘" to { unblock(1) }, "야한 거 아니야" to { unblock(2) })) }, 650)
             bh.postDelayed({ unblock(3) }, 16_000)
         }, { blocking = false; watch.rest(1500) }, true)
+        bh.postDelayed({ if (blocking && !big.busy) { blocking = false; watch.rest(300) } }, 2500)     // 어쩌다 무대가 치워졌으면 다시 살핌
     }
     /** 0 안 보기로 함, 1 이번만, 2 오해, 3 팔이 아픔 */
     private fun unblock(why: Int) {
@@ -307,7 +309,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         when { why == 0 -> watch.rest(5_000L); why == 1 -> watch.rest(5 * 60_000L); why == 3 -> watch.release(4_000L, 20_000L); fuss > 2 -> watch.release(10 * 60_000L, 10 * 60_000L, true); else -> watch.release(4_000L, 60_000L, true, fuss == 2) }
         val said = if (why == 2 && fuss > 1) min(fuss, 3) + 2 else why
         if (why == 0) try { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-        h.postDelayed({ if (big.busy) { stage.play(Act.NONE); stage.fly(Fly.HOME); stage.landed { if (big.busy) big.close { brain.afterBlock(said) } } } }, if (why == 0) 240 else 40)
+        val id = big.turn; h.postDelayed({ if (big.turn == id) { stage.play(Act.NONE); stage.fly(Fly.HOME); stage.landed { if (big.turn == id) big.close { brain.afterBlock(said) } } } }, if (why == 0) 240 else 40)
     }
     fun previewBlock() { h.postDelayed({ hotNext = !hotNext; block(hotNext, null) }, 700) }
     private var hotNext = false
