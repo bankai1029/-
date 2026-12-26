@@ -88,7 +88,7 @@ class Watch(private val c: Context, private val cb: Callback) {
     fun release(quiet: Long, same: Long, wrong: Boolean = false, soft: Boolean = false) {
         h.post {
             val t = now(); restUntil = t + quiet; sameUntil = t + same; if (soft) softUntil = t + 10 * 60_000L; val b = buf; val l = spots.map { Look(it.x, it.y, it.w, it.h) }
-            rank = LOW; gone = try { if (b != null) for (q in l.chunked(lanes)) see(b, q, 1e9f); l.filter { it.score > MID[sense] - .6f }.map { it.e } } catch (e: Exception) { Log.w("claudechan", "그림을 다시 못 봄", e); emptyList() }
+            rank = LOW; gone = try { if (b != null) for (q in l.chunked(lanes)) { see(b, q, 1e9f); grade(b, q) }; l.filter { it.score > MID[sense] - .6f }.map { it.e } } catch (e: Exception) { Log.w("claudechan", "그림을 다시 못 봄", e); emptyList() }
             if (wrong) { known.add(gone); if (drawn) { lean = -1f; leanUntil = t + 10 * 60_000L } }; again(); plan(restUntil - now())
         }
     }
@@ -150,7 +150,10 @@ class Watch(private val c: Context, private val cb: Callback) {
     fun shot(done: (Bitmap?) -> Unit) { h.post { stay = false; untie(); val b = fresh(1500)?.let { Bitmap.createBitmap(it, 0, 0, min(w, it.width), min(hh, it.height)) }; again(); main.post { done(b) } } }
 
     // ───────── 야한 장면 살피기 ─────────
-    private class Look(val x: Int, val y: Int, val w: Int, val h: Int) { val out = FloatArray(7); val e = FloatArray(512); var ms = 0L; val score get() = out[0] }
+    private class Look(val x: Int, val y: Int, val w: Int, val h: Int) {
+        val out = FloatArray(7); val e = FloatArray(512); var ms = 0L; var more = 0f   // more: 등급을 보고 그림 점수에 더한 값
+        val art get() = out[6] + more; val score get() = max(out[0], art); val drawn get() = art > out[0]; val hot get() = drawn || out[1] > 0
+    }
     private val lanes: Int; private val pool: ExecutorService; private val tids = Collections.synchronizedSet(LinkedHashSet<Int>())
     private var hint: Any? = null; private var asked = false                   // 안드로이드 12부터: 계산이 급하다고 알려서 CPU 속도를 빨리 올리게 함
     private val plan = IntArray(3 + 96)
@@ -197,7 +200,7 @@ class Watch(private val c: Context, private val cb: Callback) {
         // 여유가 없으면 몇 군데씩 번갈아 봄. 화면이 또 바뀌었으면 많이 바뀐 곳부터 다시
         val sets = all.chunked(lanes); val rounds = if (coins > 6 || sets.size == 1) sets else listOf(sets[turn % sets.size]); turn += rounds.size; var done = turn >= sets.size; var newer = false
         for ((i, l) in rounds.withIndex()) {
-            see(b, l, mid); top = max(top, l.maxOf { it.score }); val q = l.filter { !(s == 0 && it.out[1] < 0) && it.score >= mid && !known.has(it.e, ::same) && gone.none { g -> same(g, it.e) > NEAR } }.maxByOrNull { it.score }
+            see(b, l, mid); grade(b, l); top = max(top, l.maxOf { it.score }); val q = l.filter { (s > 0 || it.hot) && it.score >= mid && !known.has(it.e, ::same) && gone.none { g -> same(g, it.e) > NEAR } }.maxByOrNull { it.score }
             if (q != null && (q.score >= hi || sure(b, q, SURE[s]))) { found(q); return true }
             // 살피는 사이에 화면이 확 바뀌었으면 남은 곳은 버리고 새 화면부터
             if (i < rounds.size - 1) { val f = fresh(0) ?: continue; newer = true; whereAmI(); if (Native.eyePeek(net, f, w, hh, me[0], me[1], me[2], me[3]) > 120) { done = false; break } }
@@ -214,24 +217,32 @@ class Watch(private val c: Context, private val cb: Callback) {
             (hint as? PerformanceHintManager.Session)?.reportActualWorkDuration(System.nanoTime() - t0)
         } catch (e: Throwable) { hint = null }
     }
+    /** 그림 기준이 조금이라도 의심한 것은 그림 등급을 매기는 신경망에 한 번 더 물어봄. 따로 배운 둘이라 틀리는 그림도 달라서, 합치면 덜 놓치고 덜 헷갈림 */
+    private fun grade(b: Bitmap, l: List<Look>) {
+        val z = l.filter { it.out[6] in DOUBT..CERTAIN && it.out[0] < HIGH[1] }; if (z.isEmpty()) return
+        val left = CountDownLatch(z.size); val r = rank
+        for (q in z) pool.execute { try { Process.setThreadPriority(r); q.more = Grade.more(Native.eyeRate(net, b, q.x, q.y, q.w, q.h)) } finally { left.countDown() } }
+        left.await(); coins -= 2 * z.size
+    }
     /** 같은 그림인지. 만화끼리, 애니끼리는 서로 다른 그림이라도 뜻이 아주 비슷해서, 그냥 견주면 하나를 봐준 뒤에 다음 그림까지 봐주게 된다 */
     private fun same(a: FloatArray, b: FloatArray) = Native.eyeSame(net, a, b)
     /** 아리송하면 좌우를 뒤집고 조금 당겨서 한 번 더 봄 */
     private fun sure(b: Bitmap, q: Look, need: Float): Boolean {
-        val z = Look(q.x + q.w / 20, q.y + q.h / 20, q.w * 9 / 10, q.h * 9 / 10); val y = Look(q.x, q.y, q.w, q.h); see(b, listOf(y, z), 1e9f, true); return (q.score + y.score + z.score) / 3 >= need
+        val z = Look(q.x + q.w / 20, q.y + q.h / 20, q.w * 9 / 10, q.h * 9 / 10); val y = Look(q.x, q.y, q.w, q.h); see(b, listOf(y, z), 1e9f, true); y.more = q.more; z.more = q.more; return (q.score + y.score + z.score) / 3 >= need
     }
     private var drawn = false                                                  // 마지막으로 막은 것이 그림 전용 기준으로 본 그림인지
     private fun found(q: Look) {
-        drawn = q.out[6] > 0; if (drawn && lean >= 0) { lean = 1.5f; leanUntil = now() + 5 * 60_000L }
+        drawn = q.drawn; if (drawn && lean >= 0) { lean = 1.5f; leanUntil = now() + 5 * 60_000L }
         fun s(v: Float) = (v / k).toInt()
-        val r = Rect(s(q.out[2]), s(q.out[3]), s(q.out[2] + q.out[4]), s(q.out[3] + q.out[5])); val hot = q.out[1] > 0
-        Log.i("claudechan", "야한 장면: ${"%.1f".format(q.score)}점${if (hot) " (노골)" else ""}${if (drawn) " (그림)" else ""}, 그림이 나온 지 ${(System.nanoTime() - shown) / 1_000_000}ms, 계산 ${q.ms}ms x $lanes"); restUntil = now() + 1500; again(); plan(1510); main.post { if (on) cb.onLewd(hot, r) }
+        val r = Rect(s(q.out[2]), s(q.out[3]), s(q.out[2] + q.out[4]), s(q.out[3] + q.out[5])); val hot = q.hot
+        Log.i("claudechan", "야한 장면: ${"%.1f".format(q.score)}점${if (hot) " (노골)" else ""}${if (drawn) " (그림 ${"%.1f".format(q.out[6])}, 등급 ${"%+.1f".format(q.more)})" else ""}, 그림이 나온 지 ${(System.nanoTime() - shown) / 1_000_000}ms, 계산 ${q.ms}ms x $lanes"); restUntil = now() + 1500; again(); plan(1510); main.post { if (on) cb.onLewd(hot, r) }
     }
     /** 여러 번 만지는데도 계속 새까맣기만 하면, 캡처를 막은 화면(시크릿 탭 따위) */
     private fun black(t: Long) { if (plan[1] < 900) { blackT = 0; return }; if (blackT == 0L) { blackT = t; blackN = touches } else if (t - blackT > 4000 && touches - blackN >= 3) { blackT = 0; Log.i("claudechan", "까만 화면만 보임"); main.post { if (on) cb.onBlack() } } }
 
     companion object {
         private const val PURSE = 40f; private const val LOW = Process.THREAD_PRIORITY_DEFAULT + 4
+        private const val DOUBT = -4f; private const val CERTAIN = 4.5f      // 그림 점수가 이 사이면 등급까지 봄 (DOUBT 는 eye.h 에도 있음)
         private const val NEAR = .62f        // 방금 비켜 준 그림으로 보는 선. 같은 그림은 조금 넘기거나 다르게 잘라도 99%가 넘고, 다른 그림은 만화끼리라도 500번에 한 번쯤 넘음
         /**
          * 눈치에 따른 기준. 앞에서부터 둔하게, 보통, 예민하게. HIGH 를 넘으면 바로 막고, MID 를 넘으면 두 번 더 봐서 평균이 SURE 를 넘을 때 막는다.
@@ -241,6 +252,12 @@ class Watch(private val c: Context, private val cb: Callback) {
         /** 화면을 못 찍게 막은 앱이면 새까맣게 나옴 */
         fun dark(b: Bitmap): Boolean { var n = 0; for (y in 1..24) for (x in 1..12) { val p = b.getPixel(b.width * x / 13, b.height * y / 25); if ((p shr 16 and 255) + (p shr 8 and 255) + (p and 255) > 24) n++ }; return n < 12 }
     }
+}
+
+/** 18금 그림일 확률을 그림 점수에 더할 값으로. 평범한 그림(가짜 폰 화면 2,070장)과 18금 그림(그 신경망의 공개된 시험 성적)에서 그 확률이 얼마나 자주 나오는지의 비율로 정함 */
+object Grade {
+    private val P = floatArrayOf(.03f, .15f, .30f, .50f, .70f, .80f, .86f); private val V = floatArrayOf(-3.6f, -2.2f, -.9f, .5f, 1.8f, 3.2f, 4.4f)
+    fun more(p: Float): Float { if (p < 0) return 0f; if (p <= P[0]) return V[0]; for (i in 1 until P.size) if (p < P[i]) return V[i - 1] + (V[i] - V[i - 1]) * (p - P[i - 1]) / (P[i] - P[i - 1]); return V.last() }
 }
 
 /** 야한 게 아니라고 알려 준 그림들. 그림은 남기지 않고, 무슨 그림인지를 나타내는 숫자 512개만 이 폰에 적어 둔다 */

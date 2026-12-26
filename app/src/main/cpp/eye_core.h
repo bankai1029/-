@@ -75,17 +75,25 @@ void norm(const Norm& l, const F* X, F* Y, int n, int c) {
     float t[512]; for (int r = 0; r < n; r++, X += c, Y += c) { float m = 0, v = 0; for (int i = 0; i < c; i++) m += t[i] = (float)X[i]; m /= c; for (int i = 0; i < c; i++) { t[i] -= m; v += t[i] * t[i]; } v = 1 / __builtin_sqrtf(v / c + 1e-5f); for (int i = 0; i < c; i++) Y[i] = (F)(t[i] * v * l.w[i] + l.b[i]); }
 }
 
-struct Net : EyeNet {
-    int D, N, heads, hid, G, E, dep, ph; Lin patch, head, pq, pkv, pproj, pf1, pf2; Buf<float> cls, pos, rope, latent; Norm pre, post, pn;
-    struct Block { Norm n1, n2; Lin qkv, proj, f1, f2; }; Block* bl = nullptr; ~Net() { delete[] bl; }
-
+// 파일에서 차례로 읽기
+struct Reader {
     const uint8_t *p, *end; bool bad = false;
     template <class T> void get(T* o, size_t n) { if (bad || (size_t)(end - p) < n * sizeof(T)) { bad = true; return; } memcpy(o, p, n * sizeof(T)); p += n * sizeof(T); }
     void vec(Buf<float>& v, size_t n) { v.make(n); get(v.data(), n); }
-    void nrm(Norm& n) { vec(n.w, D); vec(n.b, D); }
-    void lin(Lin& l) { uint16_t h[3] = {}; get(h, 3); l.out = h[0]; l.in = h[1]; if (bad) return; Buf<float> s, b; vec(s, l.out); size_t m = (size_t)l.out * l.in; if ((size_t)(end - p) < m) { bad = true; return; } const int8_t* q = (const int8_t*)p; p += m; if (h[2]) vec(b, l.out);
-        l.pn = (l.out + PW - 1) / PW; l.w.make((size_t)l.pn * PW * l.in); for (int o = 0; o < l.out; o++) for (int i = 0; i < l.in; i++) l.w[((size_t)(o / PW) * l.in + i) * PW + o % PW] = (F)(q[(size_t)o * l.in + i] * s[o]); if (h[2]) { l.b.make(l.pn * PW); for (int o = 0; o < l.out; o++) l.b[o] = (F)b[o]; } }
+    // 표 하나: [줄][칸]. 큰 것은 줄마다 배율이 있는 8비트, 작은 것은 보통 정밀도 그대로 (h[2] 의 2). at(줄, 칸, 값) 으로 돌려줌
+    template <class At> bool table(uint16_t* h, Buf<float>& b, At at) {
+        get(h, 3); if (bad) return false; size_t m = (size_t)h[0] * h[1]; const bool raw = h[2] & 2; Buf<float> s; if (raw) vec(s, m); else { vec(s, h[0]); if (bad || (size_t)(end - p) < m) { bad = true; return false; } } const int8_t* q = (const int8_t*)p; if (!raw) p += m; if (h[2] & 1) vec(b, h[0]); if (bad) return false;
+        for (int o = 0; o < h[0]; o++) for (int i = 0; i < h[1]; i++) at(o, i, raw ? s[(size_t)o * h[1] + i] : q[(size_t)o * h[1] + i] * s[o]); return true; }
+    // 들어오는 칸 수는 벡터 길이의 배수로 맞춤
+    void lin(Lin& l) { uint16_t h[3] = {}; Buf<float> b; const uint8_t* t = p; get(h, 3); if (bad) return; p = t; l.out = h[0]; l.in = (h[1] + VL - 1) / VL * VL; l.pn = (l.out + PW - 1) / PW; l.w.make((size_t)l.pn * PW * l.in); F* w = l.w.data(); const int in = l.in;
+        if (!table(h, b, [&](int o, int i, float v) { w[((size_t)(o / PW) * in + i) * PW + o % PW] = (F)v; })) return; if (h[2] & 1) { l.b.make(l.pn * PW); for (int o = 0; o < l.out; o++) l.b[o] = (F)b[o]; } }
+};
 
+struct Net : EyeNet, Reader {
+    int D, N, heads, hid, G, E, dep, ph; Lin patch, head, pq, pkv, pproj, pf1, pf2; Buf<float> cls, pos, rope, latent; Norm pre, post, pn;
+    struct Block { Norm n1, n2; Lin qkv, proj, f1, f2; }; Block* bl = nullptr; ~Net() { delete[] bl; }
+
+    void nrm(Norm& n) { vec(n.w, D); vec(n.b, D); }
     bool load(const uint8_t* d, size_t n) override {
         p = d; end = d + n; uint16_t h[7]; get(h, 7); if (bad) return false; D = h[0]; dep = h[1]; heads = h[2]; hid = h[3]; G = h[4]; E = h[5]; ph = h[6]; N = G * G + 1; if (D > 512 || N > 256 || dep > 64 || heads < 1 || ph < 1) return false;
         lin(patch); vec(cls, D); vec(pos, (size_t)N * D); vec(rope, (size_t)(N - 1) * (D / heads) * 2); nrm(pre); bl = new Block[dep]; for (int i = 0; i < dep; i++) { Block& b = bl[i]; nrm(b.n1); lin(b.qkv); lin(b.proj); nrm(b.n2); lin(b.f1); lin(b.f2); }
@@ -121,5 +129,41 @@ struct Net : EyeNet {
         for (int r = 0; r < n; r++) { float m = 0; for (int i = 0; i < E; i++) { float z = (float)o[(size_t)r * E + i]; m += z * z; } m = 1 / __builtin_sqrtf(m + 1e-12f); for (int i = 0; i < E; i++) e[(size_t)r * E + i] = (float)o[(size_t)r * E + i] * m; }
     }
 };
+
+// 작은 합성곱 신경망(MobileNetV3, 384x384) 실행기: 그림의 등급을 매김. 그림은 [칸][S] 로 담는다 (S: 채널 수를 PW 의 배수로 맞춘 것)
+struct Cnn : RateNet, Reader {
+    static constexpr int S0 = 384; static int wide(int c) { return (c + PW - 1) / PW * PW; }
+    struct Dw { int k = 0, S = 0; Buf<F> w, b; };              // w: [k*k][S]
+    struct Block { bool grow = false; int k = 3, s = 1, act = 0, res = 0; bool se = false; Lin up, down, sq, ex; Dw dw; }; Lin stem, last, head, cls; Block* bl = nullptr; int nb = 0; ~Cnn() { delete[] bl; }
+
+    void deep(Dw& d, int k) { uint16_t h[3] = {}; Buf<float> b; const uint8_t* t = p; get(h, 3); if (bad || h[1] != k * k || !(h[2] & 1)) { bad = true; return; } p = t; const int S = d.S = wide(h[0]); d.k = k; d.w.make((size_t)k * k * S); d.b.make(S); F* w = d.w.data(); if (!table(h, b, [&](int c, int i, float v) { w[(size_t)i * S + c] = (F)v; })) return; for (int c = 0; c < h[0]; c++) d.b[c] = (F)b[c]; }
+    bool load(const uint8_t* d, size_t n) override {
+        p = d; end = d + n; char m[4]; get(m, 4); if (bad || memcmp(m, "RAT1", 4)) return false; lin(stem); uint16_t c; get(&c, 1); if (bad || c > 64) return false; nb = c; bl = new Block[nb];
+        for (int i = 0; i < nb; i++) { Block& b = bl[i]; uint16_t h[6] = {}; get(h, 6); b.grow = h[0]; b.k = h[1]; b.s = h[2]; b.act = h[3]; b.se = h[4]; b.res = h[5]; if (bad || b.k > 7 || b.s < 1) return false; if (b.grow) lin(b.up); deep(b.dw, b.k); if (b.se) { lin(b.sq); lin(b.ex); } lin(b.down); }
+        lin(last); lin(head); lin(cls); return !bad && cls.out == 3 && p == end;
+    }
+    static void bend(F* a, size_t n, int hard) { if (hard) for (size_t i = 0; i < n; i++) { F t = a[i] * (F)(1.f / 6) + (F).5f; t = t < (F)0 ? (F)0 : t; t = t > (F)1 ? (F)1 : t; a[i] *= t; } else for (size_t i = 0; i < n; i++) a[i] = a[i] > (F)0 ? a[i] : (F)0; }
+    static void mean(const F* X, int n, int S, float* m) { for (int c = 0; c < S; c++) m[c] = 0; for (int i = 0; i < n; i++, X += S) for (int c = 0; c < S; c++) m[c] += (float)X[c]; for (int c = 0; c < S; c++) m[c] /= n; }
+    static void slide(const Dw& d, int s, const F* X, int h, int w, F* Y, int hh, int ww) { // 채널마다 따로 훑는 합성곱
+        const int S = d.S, k = d.k, r = k / 2; for (int y = 0; y < hh; y++) for (int x = 0; x < ww; x++) { F* o = Y + ((size_t)y * ww + x) * S; int cy = y * s - r, cx = x * s - r, a0 = mx(0, -cy), a1 = mn(k, h - cy), b0 = mx(0, -cx), b1 = mn(k, w - cx);
+            for (int c = 0; c < S; c += PW) { V v0 = ld<V>(&d.b[c]), v1 = ld<V>(&d.b[c + VL]), v2 = ld<V>(&d.b[c + VL * 2]), v3 = ld<V>(&d.b[c + VL * 3]);
+                for (int a = a0; a < a1; a++) { const F *q = X + ((size_t)(cy + a) * w + cx + b0) * S + c, *t = &d.w[(size_t)(a * k + b0) * S + c]; for (int b = b0; b < b1; b++, q += S, t += S) { v0 += ld<V>(q) * ld<V>(t); v1 += ld<V>(q + VL) * ld<V>(t + VL); v2 += ld<V>(q + VL * 2) * ld<V>(t + VL * 2); v3 += ld<V>(q + VL * 3) * ld<V>(t + VL * 3); } }
+                st(o + c, v0); st(o + c + VL, v1); st(o + c + VL * 2, v2); st(o + c + VL * 3, v3); } }
+    }
+
+    // rgb: [384][384][3], -1~1. o: 전체, 15금, 18금일 확률
+    void run(const float* rgb, float* o) override {
+        int h = S0 / 2, w = S0 / 2, S = wide(stem.out); Buf<F> x((size_t)h * w * S), a, b;
+        { Buf<F> row((size_t)w * stem.in); for (int y = 0; y < h; y++) { for (int i = 0; i < w; i++) for (int q = 0; q < 9; q++) { int py = y * 2 - 1 + q / 3, px = i * 2 - 1 + q % 3; bool in = py >= 0 && px >= 0 && py < S0 && px < S0; for (int c = 0; c < 3; c++) row[(size_t)i * stem.in + q * 3 + c] = in ? (F)rgb[((size_t)py * S0 + px) * 3 + c] : (F)0; } ::run(stem, w, row.data(), stem.in, &x[(size_t)y * w * S], S); } } bend(x.data(), x.n, 1);
+        for (int i = 0; i < nb; i++) { const Block& l = bl[i]; const F* in = x.data(); const int T = l.dw.S, hh = (h + l.s - 1) / l.s, ww = (w + l.s - 1) / l.s, Z = wide(l.down.out);
+            if (l.grow) { a.make((size_t)h * w * T); ::run(l.up, h * w, in, S, a.data(), T); bend(a.data(), a.n, l.act); in = a.data(); }
+            b.make((size_t)hh * ww * T); slide(l.dw, l.s, in, h, w, b.data(), hh, ww); bend(b.data(), b.n, l.act);
+            if (l.se) { Buf<float> m(T); Buf<F> u(T), v(wide(l.sq.out)), e(T); mean(b.data(), hh * ww, T, m.data()); for (int c = 0; c < T; c++) u[c] = (F)m[c]; ::run(l.sq, 1, u.data(), T, v.data(), v.n); bend(v.data(), v.n, 0); ::run(l.ex, 1, v.data(), v.n, e.data(), T); for (int c = 0; c < T; c++) { F t = e[c] * (F)(1.f / 6) + (F).5f; e[c] = t < (F)0 ? (F)0 : t > (F)1 ? (F)1 : t; } F* q = b.data(); for (int k = 0; k < hh * ww; k++, q += T) for (int c = 0; c < T; c++) q[c] *= e[c]; }
+            Buf<F> y((size_t)hh * ww * Z); ::run(l.down, hh * ww, b.data(), T, y.data(), Z); if (l.res) for (size_t k = 0; k < y.n; k++) y[k] += x[k]; F* t = x.p; x.p = y.p; y.p = t; x.n = y.n; h = hh; w = ww; S = Z; }
+        const int T = wide(last.out), U = wide(head.out); a.make((size_t)h * w * T); ::run(last, h * w, x.data(), S, a.data(), T); bend(a.data(), a.n, 1); Buf<float> m(T), z(PW * 2); mean(a.data(), h * w, T, m.data()); Buf<F> u(T), v(U), e(wide(3)); for (int c = 0; c < T; c++) u[c] = (F)m[c]; ::run(head, 1, u.data(), T, v.data(), U); bend(v.data(), U, 1); ::run(cls, 1, v.data(), U, e.data(), e.n);
+        float q[3], s = 0, t = mx(mx((float)e[0], (float)e[1]), (float)e[2]); for (int i = 0; i < 3; i++) s += q[i] = __builtin_expf((float)e[i] - t); for (int i = 0; i < 3; i++) o[i] = q[i] / s;
+    }
+};
 }
 EyeNet* EYE_MAKE() { return new Net; }
+RateNet* EYE_RATE() { return new Cnn; }

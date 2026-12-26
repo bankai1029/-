@@ -1,5 +1,6 @@
 #include <android/asset_manager_jni.h>
 #include <android/bitmap.h>
+#include <android/log.h>
 #include <jni.h>
 #include <sched.h>
 #include <algorithm>
@@ -79,8 +80,8 @@ struct Pix { // 그림을 잠갔다가, 벗어나면 저절로 풂
     ~Pix() { if (p) AndroidBitmap_unlockPixels(env, b); }
 };
 FN(jlong, eyeOpen)(JNIEnv* env, jobject, jobject am) {
-    AAsset* s = AAssetManager_open(AAssetManager_fromJava(env, am), "eye.dat", AASSET_MODE_BUFFER); if (!s) return 0; std::vector<uint8_t> d(AAsset_getLength(s)); int n = AAsset_read(s, d.data(), d.size()); AAsset_close(s);
-    auto* e = new Eyes; if (n != (int)d.size() || !e->eye.load(d)) { delete e; return 0; } return (jlong)e;
+    auto read = [&](const char* f) { std::vector<uint8_t> d; AAsset* s = AAssetManager_open(AAssetManager_fromJava(env, am), f, AASSET_MODE_BUFFER); if (!s) return d; d.resize(AAsset_getLength(s)); if (AAsset_read(s, d.data(), d.size()) != (int)d.size()) d.clear(); AAsset_close(s); return d; };
+    auto* e = new Eyes; if (!e->eye.load(read("eye.dat"))) { delete e; return 0; } if (!e->eye.loadRate(read("rate.dat"))) __android_log_print(ANDROID_LOG_WARN, "claudechan", "등급 신경망을 읽지 못함"); return (jlong)e;
 }
 FN(void, eyeClose)(JNIEnv*, jobject, jlong h) { delete Y; }
 
@@ -107,11 +108,13 @@ FN(jint, eyePeek)(JNIEnv* env, jobject, jlong h, jobject bmp, jint w, jint hh, j
 }
 // 지금 화면은 다 살폈다고 적어 둠(true) / 처음부터 다시 보게 함(false)
 FN(void, eyeKeep)(JNIEnv*, jobject, jlong h, jboolean on) { on ? Y->scene.keep() : Y->scene.forget(); }
-// 네모 하나를 살핌. 여러 스레드에서 동시에 불러도 됨. o: 야한 정도, 노골적인 정도, 야한 부분의 x, y, 폭, 높이, 그림 전용 기준으로 봤으면 1. e: 그림의 뜻(숫자 512개)
+// 네모 하나를 살핌. 여러 스레드에서 동시에 불러도 됨. o: 야한 정도, 노골적인 정도, 야한 부분의 x, y, 폭, 높이, 그림 전용 기준의 점수. e: 그림의 뜻(숫자 512개)
 FN(void, eyeLook)(JNIEnv* env, jobject, jlong h, jobject bmp, jint x, jint y, jint w, jint hh, jboolean flip, jfloat need, jfloatArray o, jfloatArray e) {
     Pix q(env, bmp); if (!q.p) return; x = std::max(0, x); y = std::max(0, y); w = std::min(w, (int)q.i.width - x); hh = std::min(hh, (int)q.i.height - y); if (w < 16 || hh < 16) return;
-    Eye::Look l; Y->eye.look(q.p, q.i.stride, x, y, w, hh, flip, need, l); float v[7] = {l.score, l.hot, (float)l.box[0], (float)l.box[1], (float)l.box[2], (float)l.box[3], l.art ? 1.f : 0.f}; env->SetFloatArrayRegion(o, 0, 7, v); env->SetFloatArrayRegion(e, 0, Eye::DIM, l.e);
+    Eye::Look l; Y->eye.look(q.p, q.i.stride, x, y, w, hh, flip, need, l); float v[7] = {l.score, l.hot, (float)l.box[0], (float)l.box[1], (float)l.box[2], (float)l.box[3], l.art}; env->SetFloatArrayRegion(o, 0, 7, v); env->SetFloatArrayRegion(e, 0, Eye::DIM, l.e);
 }
+// 네모 하나가 18금 그림일 확률. 여러 스레드에서 동시에 불러도 됨
+FN(jfloat, eyeRate)(JNIEnv* env, jobject, jlong h, jobject bmp, jint x, jint y, jint w, jint hh) { Pix q(env, bmp); if (!q.p) return -1; x = std::max(0, x); y = std::max(0, y); w = std::min(w, (int)q.i.width - x); hh = std::min(hh, (int)q.i.height - y); return w < 16 || hh < 16 ? -1 : Y->eye.rate(q.p, q.i.stride, x, y, w, hh); }
 // 그림 전용 기준을 잠시 후하게(+) 또는 깐깐하게(-)
 FN(void, eyeLean)(JNIEnv*, jobject, jlong h, jfloat v) { Y->eye.lean(v); }
 // 두 그림의 뜻을 견주어 같은 그림인지

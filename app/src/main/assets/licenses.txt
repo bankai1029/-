@@ -40,6 +40,10 @@ https://github.com/LAION-AI/CLIP-based-NSFW-Detector
 MIT License — Copyright 2022, Christoph Schuhmann
 (허락 문구는 위 Phosphor Icons의 MIT License와 같음)
 
+■ deepghs/anime_rating, mobilenetv3_v1_pruned_ls0.1 (애니 그림의 등급을 매기는 신경망)
+https://huggingface.co/deepghs/anime_rating — MIT License
+(허락 문구는 위 Phosphor Icons의 MIT License와 같음)
+
 ■ Perception Encoder, PE-Core-T16 (야한 장면 판별에 쓰는 그림 신경망)
 https://github.com/facebookresearch/perception_models
 https://huggingface.co/timm/PE-Core-T-16-384

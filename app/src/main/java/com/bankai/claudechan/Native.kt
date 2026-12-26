@@ -52,8 +52,10 @@ object Native {
     @JvmStatic external fun eyePeek(h: Long, b: Bitmap, w: Int, hh: Int, x0: Int, y0: Int, x1: Int, y1: Int): Int
     /** true: 지금 화면은 다 살핌, false: 처음부터 다시 */
     @JvmStatic external fun eyeKeep(h: Long, on: Boolean)
-    /** 네모 하나를 살핌. 동시에 불러도 됨. out: 야한 정도, 노골적인 정도, 야한 부분 x, y, 폭, 높이, 그림 전용 기준으로 봤으면 1. e: 그림의 뜻(512) */
+    /** 네모 하나를 살핌. 동시에 불러도 됨. out: 야한 정도, 노골적인 정도, 야한 부분 x, y, 폭, 높이, 그림 전용 기준의 점수. e: 그림의 뜻(512) */
     @JvmStatic external fun eyeLook(h: Long, b: Bitmap, x: Int, y: Int, w: Int, hh: Int, flip: Boolean, need: Float, out: FloatArray, e: FloatArray)
+    /** 네모 하나가 18금 그림일 확률. 모르면 -1. 동시에 불러도 됨 */
+    @JvmStatic external fun eyeRate(h: Long, b: Bitmap, x: Int, y: Int, w: Int, hh: Int): Float
     /** 그림 전용 기준을 이만큼 후하게(+) 또는 깐깐하게(-) */
     @JvmStatic external fun eyeLean(h: Long, v: Float)
     /** 두 그림의 뜻(512)을 견줌. 1 에 가까우면 같은 그림을 조금 다르게 본 것 */

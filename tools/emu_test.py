@@ -271,7 +271,7 @@ turn(0); time.sleep(3); sh("input keyevent 3"); seen(shot("portrait_back", 4), "
 mem1 = sh(f"dumpsys meminfo {P}")
 
 # ───────── 화면 보기: 크롬에 띄운 웹 페이지의 그림을 도중에 바꿔치기하면서, 얼마나 빨리 알아채고 막는지 잼 ─────────
-# 야한 그림 대신, 야하지 않은 추상 무늬인데 판별기만 야하다고 착각하는 그림 세 장(tools/abstract.jpg, abstract2.jpg, 그림 전용 기준만 착각하는 abstract3.jpg)을 씀
+# 야한 그림 대신, 야하지 않은 추상 무늬인데 판별기만 야하다고 착각하는 그림 네 장(tools/abstract.jpg, abstract2.jpg, 그림 전용 기준만 착각하는 abstract3.jpg, 그 기준은 아리송해하고 등급 신경망이 착각하는 abstract4.jpg)을 씀
 class Web(http.server.BaseHTTPRequestHandler):
     now, moving, top, shown = "plain", 0, 0, {}
     def log_message(self, *a): pass
@@ -280,7 +280,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         if q == "now": b = f"{Web.now} {Web.moving} {Web.top}".encode()
         elif q.startswith("shown"): Web.shown[q[6:]] = time.time(); b = b"ok"
         elif q == "plain.jpg": k = "image/jpeg"; b = open("/tmp/plain.jpg", "rb").read()
-        elif q.startswith("hot"): k = "image/jpeg"; b = open(HERE + ("/abstract2.jpg" if "B" in q else "/abstract3.jpg" if "C" in q else "/abstract.jpg"), "rb").read()
+        elif q.startswith("hot"): k = "image/jpeg"; b = open(HERE + ("/abstract2.jpg" if "B" in q else "/abstract3.jpg" if "C" in q else "/abstract4.jpg" if "D" in q else "/abstract.jpg"), "rb").read()
         else: b = PAGE.encode()
         self.send_response(200); self.send_header("Content-Type", k); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 PAGE = """<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0;font:17px/1.7 sans-serif;color:#333}p,h2{margin:14px 18px}#v{width:100%;aspect-ratio:%s;max-height:80vh;object-fit:cover;display:block}#m{height:90px;margin:0 18px;background:linear-gradient(90deg,#9bd,#fd9,#9bd);background-size:200% 100%}</style>
@@ -325,7 +325,8 @@ T["손댄 직후"] = appear("손댄 직후", scroll); i = shot("block", .9); che
 web(); time.sleep(6); T["또 봤을 때"] = appear("또 봤을 때"); shot("block_again", 1.0); time.sleep(16.5); t0 = time.time(); shot("block_tired", .5); check(window("클로드짱 무대") is None, "16초 뒤 스스로 비켜섬"); time.sleep(9); check(waitlog("가로막기 시작", t0, .1) is None, "비켜 준 동안 같은 그림은 봐줌")
 T["비켜선 뒤 새 그림"] = appear("비켜선 뒤 새 그림", other="B"); shot("block_new", 1.2); Web.now = "plain"; release(0); web(); time.sleep(6)
 T["가만히 두고"] = appear("가만히 두고 12초 뒤", lambda: time.sleep(12)); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
-t0 = time.time(); T["그림 전용 기준"] = appear("그림 전용 기준", scroll, other="C"); check(waitlog("(그림)", t0, .1) is not None, "만화와 애니용 기준이 알아봄"); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
+t0 = time.time(); T["그림 전용 기준"] = appear("그림 전용 기준", scroll, other="C"); check(waitlog("(그림", t0, .1) is not None, "만화와 애니용 기준이 알아봄"); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
+t0 = time.time(); T["등급까지 보고"] = appear("등급까지 보고", scroll, other="D"); check(waitlog("등급 +", t0, .1) is not None, "아리송한 그림은 등급까지 봄"); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
 # 맨 위에 나온 그림, 그리고 가로 화면 (클로드짱이 그림을 따라가서 막는지는 찍은 화면으로 확인)
 Web.top = 1; time.sleep(1); T["맨 위 그림"] = appear("맨 위 그림", scroll); shot("block_top", 1.6); Web.now = "plain"; release(0); web(); time.sleep(4); rotate(True, "web_land"); time.sleep(4); T["가로 화면"] = appear("가로 화면", lambda: sh("input swipe 700 400 700 380 100")); i = shot("block_land", 1.8); Web.now = "plain"; time.sleep(.8); tap(i.width / 2 - (152 + 9) * D, i.height - (20 + 23) * D); time.sleep(4); check(window("클로드짱 무대") is None, "가로에서도 단추로 비켜섬"); Web.top = 0; web(); time.sleep(3)
 rotate(False, "portrait_again"); time.sleep(4)

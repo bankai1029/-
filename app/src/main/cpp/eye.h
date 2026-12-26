@@ -7,14 +7,20 @@
 #include <vector>
 
 struct EyeNet { virtual ~EyeNet(); size_t used = 0; virtual bool load(const uint8_t* d, size_t n) = 0; virtual bool run(const float* rgb, float* e, float* tok, bool (*near)(void*, const float*), void* arg) = 0; };
+struct RateNet { virtual ~RateNet(); virtual bool load(const uint8_t* d, size_t n) = 0; virtual void run(const float* rgb, float* o) = 0; };
 
 class Eye {
 public:
     static constexpr int DIM = 512, G = 14;
-    struct Look { float score = -99, hot = -99, e[DIM]; int box[4]; bool art = false; };    // score: 야한 정도(0 이면 반반), hot: 0 보다 크면 살짝이 아니라 노골적인 쪽, box: 야한 부분, art: 그림 전용 기준이 더 야하다고 봄
+    struct Look { float score = -99, hot = -99, art = -99, e[DIM]; int box[4]; };    // score: 야한 정도(0 이면 반반), hot: 0 보다 크면 살짝이 아니라 노골적인 쪽, art: 노골적인 만화나 애니 그림만 보는 기준의 점수(눈금은 score 와 같음), box: 야한 부분
+    static constexpr float DOUBT = -4;                                  // art 가 이만큼은 돼야 의심해 볼 만함. 평범한 그림은 칸 열여섯에 하나쯤 넘음
     bool load(const std::vector<uint8_t>& d, bool quick = true);        // quick: 되는 기기면 빠른 명령어로
     bool fast() const { return fast_; }
-    // rgba 그림의 (x, y, w, h) 부분을 살핌. 점수가 need 를 넘으면 어느 부분이 야한지도 찾음. flip: 좌우를 뒤집어서. 여러 스레드에서 동시에 불러도 됨
+    // 애니 그림의 등급을 매기는 신경망(rate.dat). load 다음에 부름
+    bool loadRate(const std::vector<uint8_t>& d);
+    // 이 부분이 18금 그림일 확률. 등급 신경망이 없으면 -1. all: 전체, 15금, 18금
+    float rate(const uint8_t* rgba, int stride, int x, int y, int w, int h, float* all = nullptr) const;
+    // rgba 그림의 (x, y, w, h) 부분을 살핌. 점수가 need 를 넘거나 그림 기준이 의심하면 어느 부분이 야한지도 찾음. flip: 좌우를 뒤집어서. 여러 스레드에서 동시에 불러도 됨
     void look(const uint8_t* rgba, int stride, int x, int y, int w, int h, bool flip, float need, Look& o) const;
     // 그림 전용 기준을 이만큼 후하게(+) 또는 깐깐하게(-)
     void lean(float v) { lean_ = v; }
@@ -27,9 +33,9 @@ public:
     // 클로드짱이 서 있는 네모를 양옆 색으로 메워서 판별에서 뺌
     static void hide(uint8_t* rgba, int stride, int W, int H, int x0, int y0, int x1, int y1);
 private:
-    float judge(const float* e, float* hot = nullptr, bool* drawn = nullptr) const;
+    float judge(const float* e, float* hot = nullptr, float* art = nullptr) const;
     std::atomic<float> lean_{0};
-    std::unique_ptr<EyeNet> net; int nh = 0, nm = 0, ns = 0; bool fast_ = false; std::vector<float> T, w, mu, wd, base, axes; float k0 = 1, k1 = 0, kd = 0;   // w: 사진 위주로 맞춘 보정값, wd: 노골적인 그림만 보는 기준, base 와 axes: 그림들의 평균과 흔한 방향
+    std::unique_ptr<RateNet> rate_; std::unique_ptr<EyeNet> net; int nh = 0, nm = 0, ns = 0; bool fast_ = false; std::vector<float> T, w, mu, wd, base, axes; float k0 = 1, k1 = 0, kd = 0;   // w: 사진 위주로 맞춘 보정값, wd: 노골적인 그림만 보는 기준, base 와 axes: 그림들의 평균과 흔한 방향
 };
 
 // 화면이 바뀐 곳을 기억해서, 바뀐 곳만 다시 보게 함

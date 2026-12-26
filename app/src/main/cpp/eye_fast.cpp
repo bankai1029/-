@@ -12,5 +12,6 @@
 #endif
 #ifdef EYE_F
 #define EYE_MAKE makeEyeFast
+#define EYE_RATE makeRateFast
 #include "eye_core.h"
 #endif

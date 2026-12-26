@@ -45,6 +45,7 @@ model/claudechan.glb  캐릭터 모델 원본(앱용으로 가볍게 한 것)
 tools/convert_model.py  모델 → 앱이 읽는 형식 (assets/chara)
 tools/convert_eye.py  야한 장면 판별 모델 → 앱이 읽는 형식 (assets/eye.dat)
 tools/eye_draw.npz    만화와 애니 그림 전용 기준 (convert_eye.py 가 읽음)
+tools/convert_rate.py 애니 그림 등급 모델 → 앱이 읽는 형식 (assets/rate.dat)
 tools/eye_prompts.py  판별 기준이 되는 문장들 (고치고 convert_eye.py 를 다시 돌리면 기준이 바뀜)
 tools/emu_test.py     가상 폰에서 앱을 눌러 보고 화면을 찍는 검사
 host/                 리눅스에서 엔진만 돌려 그림으로 확인하는 도구
@@ -61,9 +62,10 @@ host/                 리눅스에서 엔진만 돌려 그림으로 확인하는
 - 화면에서 사진처럼 보이는 네모들을 먼저 찾고, 바뀐 곳만 다시 봅니다. 화면이 움직이거나 손이 닿으면 0.1초마다, 잠잠하면 1초에 한 번 봅니다.
 - 2018년 뒤로 나온 폰 대부분에서 되는 절반 정밀도 연산(fp16)을 써서 두 배쯤 빠르게 계산합니다.
 - 사진 쪽 기준은 가짜 폰 화면 5,450장(짧은 영상, 피드, 채팅, 사진첩, 웹 페이지)으로 맞췄습니다. 처음 보는 사진 기준으로 평범한 화면 100장 중 1장을 착각하는 선에서 약 90%를 알아챕니다. 착각하면 '야한 거 아니야'를 누르면 됩니다.
-- 만화와 애니 그림은 노골적인 것만 보는 기준을 따로 둡니다. 사진 위주로 맞춘 기준은 그림체만 보고도 평범하다고 여기기 때문입니다. 노골적인 그림을 모으는 대신, 그림 없이 숫자만 공개된 자료(LAION)를 이 신경망의 숫자로 옮겨서 맞췄습니다. 평범한 게임, 애니, 만화 화면 2,070장 가운데 1%쯤을 착각하는 선이고, 노골적인 그림은 첫 장에 열에 일곱, 한 번 막은 뒤 5분 동안은 여덟쯤 알아챌 것으로 어림합니다. 진짜 노골적인 그림으로 재 본 숫자는 아닙니다.
+- 만화와 애니 그림은 노골적인 것만 보는 기준을 따로 둡니다. 사진 위주로 맞춘 기준은 그림체만 보고도 평범하다고 여기기 때문입니다. 노골적인 그림을 모으는 대신, 그림 없이 숫자만 공개된 자료(LAION)를 이 신경망의 숫자로 옮겨서 맞췄습니다.
+- 그 기준이 조금이라도 의심한 그림은 애니 그림의 등급을 매기는 작은 신경망(MobileNetV3)에 한 번 더 물어보고 두 점수를 합칩니다. 따로 배운 둘이라 틀리는 그림도 서로 다릅니다. 평범한 게임, 애니, 만화 화면 2,070장 가운데 0.6%쯤을 착각하는 선이고, 노골적인 그림은 첫 장에 열에 여덟쯤, 한 번 막은 뒤 5분 동안은 아홉쯤 알아챌 것으로 어림합니다. 두 신경망의 시험 성적을 합쳐 셈한 숫자이고, 진짜 노골적인 그림으로 재 본 것은 아닙니다.
 - 시크릿 탭처럼 캡처를 막은 화면은 까맣게만 보여서 알아볼 수 없습니다.
 
 ## 도움받은 것
 
-아이콘 [Phosphor Icons](https://phosphoricons.com) (MIT) · 날씨 [Open-Meteo](https://open-meteo.com) (CC BY 4.0) · 발 모양 참고 [MakeHuman](https://static.makehumancommunity.org) (CC0) · 야한 장면 판별 [Perception Encoder](https://github.com/facebookresearch/perception_models) (Apache 2.0), 그림 기준을 맞춘 자료 [LAION CLIP-based NSFW Detector](https://github.com/LAION-AI/CLIP-based-NSFW-Detector) (MIT) · 그림 읽기 [stb_image](https://github.com/nothings/stb) (퍼블릭 도메인)
+아이콘 [Phosphor Icons](https://phosphoricons.com) (MIT) · 날씨 [Open-Meteo](https://open-meteo.com) (CC BY 4.0) · 발 모양 참고 [MakeHuman](https://static.makehumancommunity.org) (CC0) · 야한 장면 판별 [Perception Encoder](https://github.com/facebookresearch/perception_models) (Apache 2.0), 그림 기준을 맞춘 자료 [LAION CLIP-based NSFW Detector](https://github.com/LAION-AI/CLIP-based-NSFW-Detector) (MIT), 애니 그림 등급 [deepghs/anime_rating](https://huggingface.co/deepghs/anime_rating) (MIT) · 그림 읽기 [stb_image](https://github.com/nothings/stb) (퍼블릭 도메인)
