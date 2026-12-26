@@ -259,7 +259,7 @@ sh("settings put secure show_ime_with_hard_keyboard 1"); sh("am start -a android
 for _ in range(8):
     b = next((x[3] for x in nodes() if x[0] in ("First name", "Name")), None)
     if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(4); break
-    press("CANCEL", "Cancel", "Skip", must=False, wait=2)
+    press("CANCEL", "Cancel", "Skip", must=False, wait=2) or (sh("am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact"), time.sleep(8))   # 연락처 앱이 처음에 저절로 닫히는 안드로이드가 있음
 i = shot("keyboard"); f = re.search(r"mInputShown=(\w+)", sh("dumpsys input_method")); x, y = body(); k = hair(i, head()); print("자판", f and f[1], "몸", x, y, "머리카락", round(k, 3), flush=True); check(bool(f) and f[1] == "true" and k < .02, "클로드짱이 자판 뒤에 있음")
 sh("input text Hello"); time.sleep(1); shot("keyboard_typed"); check(any("Hello" in x[0] for x in nodes()), "자판이 떠 있어도 글이 써짐"); sh("input keyevent 4; input keyevent 3"); time.sleep(3)
 
