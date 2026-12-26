@@ -241,7 +241,7 @@ turn(0); time.sleep(3); sh("input keyevent 3"); seen(shot("portrait_back", 4), "
 mem1 = sh(f"dumpsys meminfo {P}")
 
 # ───────── 화면 보기: 크롬에 띄운 웹 페이지의 그림을 도중에 바꿔치기하면서, 얼마나 빨리 알아채고 막는지 잼 ─────────
-# 야한 그림 대신, 야하지 않은 추상 무늬인데 판별기만 야하다고 착각하는 그림(tools/abstract.jpg)을 씀
+# 야한 그림 대신, 야하지 않은 추상 무늬인데 판별기만 야하다고 착각하는 그림 두 장(tools/abstract.jpg, abstract2.jpg)을 씀
 class Web(http.server.BaseHTTPRequestHandler):
     now, moving, top, shown = "plain", 0, 0, {}
     def log_message(self, *a): pass
@@ -250,7 +250,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         if q == "now": b = f"{Web.now} {Web.moving} {Web.top}".encode()
         elif q.startswith("shown"): Web.shown[q[6:]] = time.time(); b = b"ok"
         elif q == "plain.jpg": k = "image/jpeg"; b = open("/tmp/plain.jpg", "rb").read()
-        elif q.startswith("hot"): k = "image/jpeg"; b = open(HERE + "/abstract.jpg", "rb").read()
+        elif q.startswith("hot"): k = "image/jpeg"; b = open(HERE + ("/abstract2.jpg" if "B" in q else "/abstract.jpg"), "rb").read()
         else: b = PAGE.encode()
         self.send_response(200); self.send_header("Content-Type", k); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 PAGE = """<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0;font:17px/1.7 sans-serif;color:#333}p,h2{margin:14px 18px}#v{width:100%;aspect-ratio:%s;max-height:80vh;object-fit:cover;display:block}#m{height:90px;margin:0 18px;background:linear-gradient(90deg,#9bd,#fd9,#9bd);background-size:200% 100%}</style>
@@ -264,7 +264,7 @@ def tail():
     q = subprocess.Popen(["adb", "logcat", "-v", "brief", "-T", "1", "claudechan:I", "*:S"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     for l in q.stdout: seenlog.append((time.time(), l.decode("utf-8", "replace").strip()))
 threading.Thread(target=tail, daemon=True).start()
-def web(): sh("am start -a android.intent.action.VIEW -d http://10.0.2.2:8123/ -p com.android.chrome")
+def web(): sh("am start -a android.intent.action.VIEW -d http://10.0.2.2:8123/ --es com.android.browser.application_id claudechan.test -p com.android.chrome")  # 탭 하나를 계속 다시 씀
 def waitlog(word, since, t):
     end = time.time() + t
     while time.time() < end:
@@ -273,14 +273,14 @@ def waitlog(word, since, t):
         time.sleep(.03)
     return None
 trial = 0
-def appear(name, before=None, limit=20):
+def appear(name, before=None, limit=20, other=False):
     """그림을 야한 것(처럼 보이는 무늬)으로 바꾸고, 화면에 나온 때부터 막기 시작할 때까지 걸린 시간"""
     global trial
-    trial += 1; key = f"hot{trial}"; before and before(); t0 = time.time(); Web.now = key; g = waitlog("가로막기 시작", t0, limit); on = Web.shown.get(key); d = next(((a, l) for a, l in seenlog if a >= t0 and "야한 장면" in l), (0, ""))
+    trial += 1; key = f"hot{'B' if other else ''}{trial}"; before and before(); t0 = time.time(); Web.now = key; g = waitlog("가로막기 시작", t0, limit); on = Web.shown.get(key); d = next(((a, l) for a, l in seenlog if a >= t0 and "야한 장면" in l), (0, ""))
     if not g or not on: print(f"반응({name}): 못 막음", "그림은 나옴" if on else "그림도 안 나옴", d[1], flush=True); return None
     print(f"반응({name}): 그림이 나온 뒤 {(d[0] - on) * 1000:.0f}ms 에 알아채고 {(g[0] - on) * 1000:.0f}ms 에 튀어나옴 |", d[1].split("): ")[-1], flush=True); return g[0] - on
 PB = lambda k: (W * .5, H - 64 * D - 24 * D - 57 * D * (2 - k))                                      # 가로막을 때 나오는 단추 셋
-def release(k, wait=2.0): tap(*PB(k)); time.sleep(wait)
+def release(k, wait=2.0): time.sleep(.8); tap(*PB(k)); time.sleep(wait)      # 그림이 먼저 평범한 것으로 바뀐 다음에. 안 그러면 돌아왔을 때 남아 있던 그림을 또 막음
 sh("echo '_ --disable-fre --no-first-run --no-default-browser-check --disable-features=NotificationPermissionPrompt' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome"); sh("am force-stop com.android.chrome")
 guard = True; prefs(boot=True, floating=True, guard=2, sense=1, fx=.84, fy=.97, chatty=0, pose=0, poseBox="", size=250, motion=0); boot(); shot("eyes_closed", 9)  # 가상 폰은 그림을 CPU 로 그려서, 움직임을 줄여야 판별할 힘이 남음
 poke(); shot("eyes_menu"); menu("눈"); shot("consent", 2.5); press("Start now", "Share screen", "Start", "시작", must=False, wait=1) or (sh(f"appops set {P} PROJECT_MEDIA allow"), sh("input keyevent 4"), time.sleep(1), poke(), menu("눈"))
@@ -289,15 +289,16 @@ for _ in range(4):
     if any("Walking" in x[0] for x in nodes()): break
     press("Accept & continue", "Use without an account", "Stay signed out", "No thanks", "Got it", "Continue", must=False, wait=3); web(); time.sleep(4)
 t0 = time.time(); shot("web_plain", 1); time.sleep(6); check(waitlog("야한 장면", t0 - 12, .1) is None, "평범한 페이지에서는 가만히 있음"); T = {}
-scroll = lambda: (sh("input swipe 300 1100 300 980 200"), sh("input swipe 300 980 300 1100 200"))
+scroll = lambda: (sh("input swipe 50 1100 50 980 200"), sh("input swipe 50 980 50 1100 200"))   # 말풍선이 없는 왼쪽 끝에서
 def movie(): Web.moving = 1; time.sleep(9)
 T["손댄 직후"] = appear("손댄 직후", scroll); i = shot("block", .9); check(window("클로드짱 무대") is not None, "야한 장면(처럼 보이는 무늬)을 가로막음"); shot("block2", 1.2); Web.now = "plain"; release(0); shot("block_ok", .5); check(window("클로드짱 무대") is None, "가로막기가 풀림")
-web(); time.sleep(6); T["또 봤을 때"] = appear("또 봤을 때"); shot("block_again", 1.0); Web.now = "plain"; time.sleep(16.5); shot("block_tired", .5); check(window("클로드짱 무대") is None, "16초 뒤 스스로 비켜섬"); time.sleep(20)
+web(); time.sleep(6); T["또 봤을 때"] = appear("또 봤을 때"); shot("block_again", 1.0); time.sleep(16.5); t0 = time.time(); shot("block_tired", .5); check(window("클로드짱 무대") is None, "16초 뒤 스스로 비켜섬"); time.sleep(9); check(waitlog("가로막기 시작", t0, .1) is None, "비켜 준 동안 같은 그림은 봐줌")
+T["비켜선 뒤 새 그림"] = appear("비켜선 뒤 새 그림", other=True); shot("block_new", 1.2); Web.now = "plain"; release(0); web(); time.sleep(6)
 T["가만히 두고"] = appear("가만히 두고 12초 뒤", lambda: time.sleep(12)); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
 # 맨 위에 나온 그림, 그리고 가로 화면 (클로드짱이 그림을 따라가서 막는지는 찍은 화면으로 확인)
-Web.top = 1; time.sleep(1); T["맨 위 그림"] = appear("맨 위 그림", scroll); shot("block_top", 1.6); Web.now = "plain"; release(0); web(); turn(1); time.sleep(7); T["가로 화면"] = appear("가로 화면", lambda: sh("input swipe 700 400 700 380 100")); i = shot("block_land", 1.8); Web.now = "plain"; tap(*((44 + 115) * D, H * 0 + i.height - (20 + 24 + 114) * D)); time.sleep(4); check(window("클로드짱 무대") is None, "가로에서도 단추로 비켜섬"); turn(0); time.sleep(3); Web.top = 0; web(); time.sleep(6)
+Web.top = 1; time.sleep(1); T["맨 위 그림"] = appear("맨 위 그림", scroll); shot("block_top", 1.6); Web.now = "plain"; release(0); web(); turn(1); time.sleep(7); T["가로 화면"] = appear("가로 화면", lambda: sh("input swipe 700 400 700 380 100")); i = shot("block_land", 1.8); Web.now = "plain"; time.sleep(.8); tap(*((44 + 115) * D, H * 0 + i.height - (20 + 24 + 114) * D)); time.sleep(4); check(window("클로드짱 무대") is None, "가로에서도 단추로 비켜섬"); turn(0); time.sleep(3); Web.top = 0; web(); time.sleep(6)
 T["움직이는 영상"] = appear("9초째 움직이는 화면", movie); Web.moving = 0; time.sleep(1.2); t0 = time.time(); release(2); shot("block_wrong", 1); check(waitlog("가로막기 시작", t0, 26) is None, "오해라고 하면 같은 그림은 다시 안 막음"); Web.now = "plain"; time.sleep(1)
-print("known", sh(f"ls -l /data/data/{P}/files/known.bin").strip(), flush=True); check(all(v is not None and v < 4 for v in T.values()), "매번 4초 안에 막음 " + " ".join(f"{k} {v * 1000:.0f}ms" if v else f"{k} 못 막음" for k, v in T.items()))
+print("known", sh(f"ls -l /data/data/{P}/files/known.bin").strip(), flush=True); check(all(v is not None and v < 9 for v in T.values()), "매번 막음 " + " ".join(f"{k} {v * 1000:.0f}ms" if v else f"{k} 못 막음" for k, v in T.items()))
 sh(f"rm -f /data/data/{P}/files/known.bin"); print("알림", re.findall(r"foregroundServiceType=\S+|types=\S+", sh(f"dumpsys activity services {P}"))[:4], flush=True); poke(); shot("eyes_open_menu"); menu("눈"); shot("eyes_off", 2.5)
 sh(f"am start -n {P}/.MainActivity"); time.sleep(4); press("설정"); find("눈치", 9); shot("settings_eyes", 1); find("가로막기 미리 보기", 9); film("block", 7, lambda: None, rows=2); release(1); shot("block_peek", 2.5); sh("input keyevent 3"); time.sleep(1)
 

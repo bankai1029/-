@@ -284,11 +284,13 @@ object Lines {
     fun blockAgain(): Line = pick("again", Line("안 본다면서요! 저 방금 들었거든요!", Mood.ANNOYED), Line("또요?! 약속한 지 얼마나 됐다고…!", Mood.ANNOYED), Line("거짓말쟁이. 오늘은 여기서 못 지나가요.", Mood.ANNOYED))
     /** 팔이 아파서 비켜 줬는데 아직 보고 있을 때 */
     fun blockStill(): Line = pick("still", Line("아직도 보고 있어요?! 팔 쉬는 사이에!", Mood.ANNOYED), Line("다시 왔어요. 팔 다 쉬었어요. 이제 안 져요.", Mood.ANNOYED))
-    /** 가로막기가 끝난 뒤. 0 안 보기로 함, 1 이번만, 2 오해, 3 팔이 아픔 */
+    /** 가로막기가 끝난 뒤. 0 안 보기로 함, 1 이번만, 2 오해, 3 팔이 아픔, 4 또 오해(한동안 확실할 때만), 5 자꾸 오해(10분 쉼) */
     fun afterBlock(why: Int): Line = when (why) {
         0 -> pick("ok", Line("착하다. 머리 쓰다듬어 줄게요. …손이 안 닿으니까 마음으로요.", Mood.SMILE, Act.HUG), Line("잘했어요. 대신 저 봐요, 저. 저도 볼만하잖아요.", Mood.SHY, Act.CHEEKS))
         1 -> pick("once", Line("5분만이에요. 저는 안 볼래요. …손가락 벌어진 건 사고예요.", Mood.SHY, Act.PEEK), Line("딱 5분이에요. 세고 있을게요. 하나, 둘…", Mood.SHY, Act.PEEK))
         2 -> pick("wrong", Line("어? …아, 아니네. 미안해요. 이 그림은 외워 둘게요.", Mood.SHY, Act.COUGH), Line("오, 오해였어요? …저만 이상한 사람 됐잖아요.", Mood.SHY, Act.CHEEKS))
+        4 -> pick("wrong2", Line("또 아니에요? …알았어요. 한동안은 확실할 때만 막을게요.", Mood.SHY, Act.COUGH), Line("제가 너무 예민했나 봐요. 이제 진짜 같을 때만 나설게요.", Mood.SHY, Act.CHEEKS))
+        5 -> pick("wrong3", Line("자꾸 틀리네… 10분만 눈 감고 있을게요. 미안해요.", Mood.SAD, Act.TIRED), Line("이러다 미움받겠어요. 10분 쉬고 올게요. 편하게 봐요.", Mood.SAD, Act.NOD))
         else -> pick("tired", Line("…팔 아파요. 잠깐만 쉬고 또 막을 거예요.", Mood.SAD, Act.TIRED), Line("팔에 힘이 빠졌어요. 그사이에 다른 거 봐요, 네?", Mood.SAD, Act.TIRED))
     }
     fun blush(): Line = pick("blush",

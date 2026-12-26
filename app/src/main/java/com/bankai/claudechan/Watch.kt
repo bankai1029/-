@@ -23,13 +23,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.PerformanceHintManager
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -58,7 +61,7 @@ class Watch(private val c: Context, private val cb: Callback) {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val th = HandlerThread("watch", Process.THREAD_PRIORITY_DEFAULT).apply { start() }
+    private val th = HandlerThread("watch", Process.THREAD_PRIORITY_FOREGROUND).apply { start() }
     private val h = Handler(th.looper)
     private var mp: MediaProjection? = null
     private var vd: VirtualDisplay? = null
@@ -67,6 +70,7 @@ class Watch(private val c: Context, private val cb: Callback) {
     private var net = 0L
     private var paused = false
     private var restUntil = 0L
+    private var gone = emptyList<FloatArray>(); private var sameUntil = 0L; private var softUntil = 0L   // gone: 방금 비켜 준 화면에 있던 그림들
     @Volatile private var guard = 0
     @Volatile private var sense = 1
     @Volatile var on = false
@@ -76,10 +80,21 @@ class Watch(private val c: Context, private val cb: Callback) {
     fun tune() { val p = Prefs(c); guard = p.guard; sense = p.sense; h.post { again(); plan(400) } }
     /** 잠시 판별을 쉼 */
     fun rest(ms: Long) { h.post { restUntil = now() + ms; again(); plan(ms) } }
+    /**
+     * 막았다가 비켜선 뒤. quiet 동안은 아예 안 보고, 그 뒤로는 새로운 야한 그림이 나오면 바로 막되 방금 그 그림만은 same 까지 봐줌 (조금 넘겨서 자리가 달라져도).
+     * wrong: 야한 게 아니라고 하니 외워 둠, soft: 잇따라 틀렸으니 10분 동안은 노골적인 것만 막음
+     */
+    fun release(quiet: Long, same: Long, wrong: Boolean = false, soft: Boolean = false) {
+        h.post {
+            val t = now(); restUntil = t + quiet; sameUntil = t + same; if (soft) softUntil = t + 10 * 60_000L; val b = buf; val l = spots.map { Look(it.x, it.y, it.w, it.h) }
+            rank = LOW; gone = try { if (b != null) for (q in l.chunked(lanes)) see(b, q, 1e9f); l.filter { it.score > MID[sense] - .6f }.map { it.e } } catch (e: Exception) { Log.w("claudechan", "그림을 다시 못 봄", e); emptyList() }
+            if (wrong) known.add(gone); again(); plan(restUntil - now())
+        }
+    }
     fun pause(v: Boolean) { h.post { paused = v; if (v) untie() else { again(); plan(300) } } }
     /** 화면에 손이 닿음. 곧 뭔가 바뀔 테니 바짝 지켜봄 */
     fun wake() { if (!on || guard == 0) return; val t = now(); touches++; dull = 0; val asleep = t > awakeUntil; awakeUntil = t + 5000; if (asleep) h.post { if (!paused && now() >= restUntil) plan(0) } }
-    private fun now() = android.os.SystemClock.elapsedRealtime()
+    private fun now() = SystemClock.elapsedRealtime()
     private fun again() { held = false; if (net != 0L) Native.eyeKeep(net, false) }
 
     private fun screen(): Point { val wm = c.getSystemService(WindowManager::class.java); return if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { Point(it.width(), it.height()) } else Point().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(it) } }
@@ -101,7 +116,7 @@ class Watch(private val c: Context, private val cb: Callback) {
         val was = on; on = false; h.removeCallbacks(look); val v = vd; val r = rd; val m = mp; vd = null; rd = null; mp = null
         h.post { tied = false; try { v?.release(); r?.close() } catch (_: Exception) {} }; try { m?.stop() } catch (_: Exception) {}; if (was) cb.onWatch(false)
     }
-    fun close() { stop(); h.post { pool.shutdownNow(); if (net != 0L) Native.eyeClose(net); net = 0L; th.quitSafely() } }
+    fun close() { stop(); h.post { if (Build.VERSION.SDK_INT >= 31) try { (hint as? PerformanceHintManager.Session)?.close() } catch (_: Throwable) {}; hint = null; pool.shutdownNow(); if (net != 0L) Native.eyeClose(net); net = 0L; th.quitSafely() } }
 
     /** 화면을 돌렸을 때 */
     fun turned() { h.post { val v = vd ?: return@post; val r = rd; measure(); v.surface = null; tied = false; v.resize(w, hh, c.resources.displayMetrics.densityDpi); rd = reader(); r?.close(); again(); plan(500) } }
@@ -135,15 +150,16 @@ class Watch(private val c: Context, private val cb: Callback) {
 
     // ───────── 야한 장면 살피기 ─────────
     private class Look(val x: Int, val y: Int, val w: Int, val h: Int) { val out = FloatArray(6); val e = FloatArray(512); var ms = 0L; val score get() = out[0] }
-    private val lanes: Int; private val pool: ExecutorService
+    private val lanes: Int; private val pool: ExecutorService; private val tids = Collections.synchronizedSet(LinkedHashSet<Int>())
+    private var hint: Any? = null; private var asked = false                   // 안드로이드 12부터: 계산이 급하다고 알려서 CPU 속도를 빨리 올리게 함
     private val plan = IntArray(3 + 96)
     private var coins = PURSE; private var coinT = 0L; private var cost = 60f   // coins: 지금 살필 수 있는 네모 수. 살핀 만큼 줄고 시간이 지나면 채워짐. cost: 네모 하나에 걸리는 시간(ms)
-    private var spots = emptyList<Look>(); private var turn = 0; @Volatile private var dull = 0; private var passed = 0L; private var moved = 0L; @Volatile private var awakeUntil = 0L; @Volatile private var touches = 0
+    private var spots = emptyList<Look>(); private var turn = 0; private var rank = LOW; @Volatile private var dull = 0; private var passed = 0L; private var moved = 0L; @Volatile private var awakeUntil = 0L; @Volatile private var touches = 0
     private var blackT = 0L; private var blackN = 0
 
     init {
         val n = Native.eyeCores(); lanes = if (n >= 6) 4 else if (n >= 3) 3 else 2
-        pool = Executors.newFixedThreadPool(lanes) { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 4); Native.eyePin(); r.run() }, "eye") }; tune()
+        pool = Executors.newFixedThreadPool(lanes) { r -> Thread({ tids.add(Process.myTid()); Native.eyePin(); r.run() }, "eye") }; tune()
     }
 
     private fun plan(ms: Long) { h.removeCallbacks(look); if (on && guard > 0) h.postDelayed(look, ms) }
@@ -152,6 +168,7 @@ class Watch(private val c: Context, private val cb: Callback) {
         if (!on || guard == 0 || paused) untie()
         else if (t < restUntil) { untie(); plan(restUntil - t + 10) }
         else {
+            if (gone.isNotEmpty() && t >= sameUntil) { gone = emptyList(); again() } // 봐주는 시간이 끝났으니 아직도 그 그림이면 다시 막음
             val busy = try { step(t) } catch (e: Exception) { Log.w("claudechan", "화면을 살피지 못함", e); false }; val lively = now() - moved < 3500 || now() < awakeUntil
             if (!lively) untie(); if (now() >= restUntil) plan(if (busy) (if (held) 0 else 30) else if (lively) 90 else if (saver()) 2500 else 900)
         }
@@ -168,16 +185,18 @@ class Watch(private val c: Context, private val cb: Callback) {
         whereAmI(); val n = Native.eyePlan(net, b, w, hh, me[0], me[1], me[2], me[3], plan); black(t); if (n == 0) return false
         // 영상이 오래 이어지면 천천히 본다. 화면이 확 바뀌었을 땐 조금 당겨 씀. 느린 폰이면 코어 하나를 다 쓰지 않을 만큼만
         moved = t; coins = min(PURSE, coins + (t - coinT) / 1000f * (if (saver()) 2.5f else min(7f, 900f / cost))); coinT = t; if (coins < (if (plan[0] > 200) -12f else 3f)) { held = true; return false }
-        val all = List(n) { i -> Look(plan[3 + i * 4], plan[4 + i * 4], plan[5 + i * 4], plan[6 + i * 4]) }; val hi = HIGH[sense]; val mid = MID[sense]; spots = all
+        val all = List(n) { i -> Look(plan[3 + i * 4], plan[4 + i * 4], plan[5 + i * 4], plan[6 + i * 4]) }; val s = if (t < softUntil) 0 else sense; val hi = HIGH[s]; val mid = MID[s]; spots = all
         // 글자 사이의 작은 광고처럼 한구석만 계속 움직이고 별일 없으면 점점 뜸하게 봄
         if (plan[2] > 60) dull = 0; if (plan[2] > 40) turn = 0
         if (plan[0] <= 200 && t - passed < (if (plan[0] > 60) 200 else 500) * (1 + min(dull, 5))) { held = true; return false }
         passed = t; var top = -99f
+        // 둘러보는 중이거나 화면이 확 바뀌었으면 앞순위로, 게임이나 영상처럼 계속 움직이는 중이면 뒷순위로 (버벅이지 않게 양보)
+        rank = if (coins > 12 || plan[0] > 200) Process.THREAD_PRIORITY_FOREGROUND else LOW
         // 여유가 없으면 몇 군데씩 번갈아 봄. 화면이 또 바뀌었으면 많이 바뀐 곳부터 다시
         val sets = all.chunked(lanes); val rounds = if (coins > 6 || sets.size == 1) sets else listOf(sets[turn % sets.size]); turn += rounds.size; var done = turn >= sets.size; var newer = false
         for ((i, l) in rounds.withIndex()) {
-            see(b, l, mid); top = max(top, l.maxOf { it.score }); val q = l.filter { !(sense == 0 && it.out[1] < 0) && it.score >= mid && !known.has(it.e) }.maxByOrNull { it.score }
-            if (q != null && (q.score >= hi || sure(b, q, SURE[sense]))) { found(q); return true }
+            see(b, l, mid); top = max(top, l.maxOf { it.score }); val q = l.filter { !(s == 0 && it.out[1] < 0) && it.score >= mid && !known.has(it.e) && gone.none { g -> Known.like(g, it.e) > .9f } }.maxByOrNull { it.score }
+            if (q != null && (q.score >= hi || sure(b, q, SURE[s]))) { found(q); return true }
             // 살피는 사이에 화면이 확 바뀌었으면 남은 곳은 버리고 새 화면부터
             if (i < rounds.size - 1) { val f = fresh(0) ?: continue; newer = true; whereAmI(); if (Native.eyePeek(net, f, w, hh, me[0], me[1], me[2], me[3]) > 120) { done = false; break } }
         }
@@ -185,9 +204,13 @@ class Watch(private val c: Context, private val cb: Callback) {
         held = newer; if (done) Native.eyeKeep(net, true); return true
     }
     private fun see(b: Bitmap, l: List<Look>, need: Float, flip: Boolean = false) {
-        val left = CountDownLatch(l.size)
-        for (q in l) pool.execute { try { val t = android.os.SystemClock.currentThreadTimeMillis(); Native.eyeLook(net, b, q.x, q.y, q.w, q.h, flip, need, q.out, q.e); q.ms = android.os.SystemClock.currentThreadTimeMillis() - t } finally { left.countDown() } }
+        val left = CountDownLatch(l.size); val t0 = System.nanoTime(); val r = rank
+        for (q in l) pool.execute { try { Process.setThreadPriority(r); val t = SystemClock.currentThreadTimeMillis(); Native.eyeLook(net, b, q.x, q.y, q.w, q.h, flip, need, q.out, q.e); q.ms = SystemClock.currentThreadTimeMillis() - t } finally { left.countDown() } }
         left.await(); for (q in l) { coins -= 1; cost += (q.ms - cost) * .1f }
+        if (Build.VERSION.SDK_INT >= 31) try {
+            if (!asked && tids.size >= lanes) { asked = true; hint = c.getSystemService(PerformanceHintManager::class.java)?.createHintSession(tids.toIntArray(), 24_000_000L) }
+            (hint as? PerformanceHintManager.Session)?.reportActualWorkDuration(System.nanoTime() - t0)
+        } catch (e: Throwable) { hint = null }
     }
     /** 아리송하면 좌우를 뒤집고 조금 당겨서 한 번 더 봄 */
     private fun sure(b: Bitmap, q: Look, need: Float): Boolean {
@@ -198,13 +221,11 @@ class Watch(private val c: Context, private val cb: Callback) {
         val r = Rect(s(q.out[2]), s(q.out[3]), s(q.out[2] + q.out[4]), s(q.out[3] + q.out[5])); val hot = q.out[1] > 0
         Log.i("claudechan", "야한 장면: ${"%.1f".format(q.score)}점${if (hot) " (노골)" else ""}, 그림이 나온 지 ${(System.nanoTime() - shown) / 1_000_000}ms, 계산 ${q.ms}ms x $lanes"); restUntil = now() + 1500; again(); plan(1510); main.post { if (on) cb.onLewd(hot, r) }
     }
-    /** 방금 막은 그림은 야한 게 아니었음. 그 화면에서 걸릴 만한 곳들을 다시 봐서 외워 둠 */
-    fun wrong() { h.post { val b = buf ?: return@post; try { val l = spots.map { Look(it.x, it.y, it.w, it.h) }; for (q in l.chunked(lanes)) see(b, q, 1e9f); known.add(l.filter { it.score > MID[sense] - .6f }.map { it.e }) } catch (e: Exception) { Log.w("claudechan", "외우지 못함", e) } } }
     /** 여러 번 만지는데도 계속 새까맣기만 하면, 캡처를 막은 화면(시크릿 탭 따위) */
-    private fun black(t: Long) { if (plan[1] < 900) { blackT = 0; return }; if (blackT == 0L) { blackT = t; blackN = touches } else if (t - blackT > 4000 && touches - blackN >= 3) { blackT = 0; main.post { if (on) cb.onBlack() } } }
+    private fun black(t: Long) { if (plan[1] < 900) { blackT = 0; return }; if (blackT == 0L) { blackT = t; blackN = touches } else if (t - blackT > 4000 && touches - blackN >= 3) { blackT = 0; Log.i("claudechan", "까만 화면만 보임"); main.post { if (on) cb.onBlack() } } }
 
     companion object {
-        private const val PURSE = 40f
+        private const val PURSE = 40f; private const val LOW = Process.THREAD_PRIORITY_DEFAULT + 4
         /**
          * 눈치에 따른 기준. 앞에서부터 둔하게, 보통, 예민하게. HIGH 를 넘으면 바로 막고, MID 를 넘으면 두 번 더 봐서 평균이 SURE 를 넘을 때 막는다.
          * 점수 0 은 평범한 화면 100장 중 1장, 0.8 은 500장 중 1장쯤이 넘는 선 (시험 화면 5,450장으로 맞춤. tools/convert_eye.py 참고)

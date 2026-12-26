@@ -31,6 +31,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -44,6 +45,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import java.lang.reflect.Proxy
 import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.min
 
 /** 둥둥 모드: 다른 앱 위에 클로드짱을 띄우는 서비스 */
 class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
@@ -281,7 +284,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     /** 양팔을 쭉 뻗어 화면을 가로막음. at: 야한 부분 */
     private var blocking = false
     private val bh = Handler(Looper.getMainLooper())                          // 가로막는 동안의 예약들. 비켜서면 한꺼번에 취소
-    private var broke = 0L; private var broken = -1; private var wrong = 0L    // 지난번에 언제 어떻게 비켜 줬는지
+    private var broke = 0L; private var broken = -1; private var wrong = 0L; private var fuss = 0   // 지난번에 언제 어떻게 비켜 줬는지, 잇따라 몇 번 틀렸는지
     private fun block(hot: Boolean, at: Rect?) {
         if (!shown || big.busy || dragging || input != null) return
         val s = screenSize(); val g = Shield.at(s.x, s.y, at); val t = SystemClock.elapsedRealtime(); val since = t - broke
@@ -299,10 +302,12 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     /** 0 안 보기로 함, 1 이번만, 2 오해, 3 팔이 아픔 */
     private fun unblock(why: Int) {
         if (!blocking) return
-        bh.removeCallbacksAndMessages(null); val t = SystemClock.elapsedRealtime(); val fuss = why == 2 && t - wrong < 3 * 60_000L; if (why == 2) { wrong = t; watch.wrong() }; broke = t; broken = why
-        blocking = false; watch.rest(when (why) { 0 -> 5_000L; 1 -> 5 * 60_000L; 2 -> if (fuss) 10 * 60_000L else 15_000L; else -> 20_000L }); big.noButtons(); big.hush()
+        bh.removeCallbacksAndMessages(null); val t = SystemClock.elapsedRealtime(); broke = t; broken = why; blocking = false; big.noButtons(); big.hush()
+        if (why == 2) { fuss = if (t - wrong < 3 * 60_000L) fuss + 1 else 1; wrong = t }
+        when { why == 0 -> watch.rest(5_000L); why == 1 -> watch.rest(5 * 60_000L); why == 3 -> watch.release(4_000L, 20_000L); fuss > 2 -> watch.release(10 * 60_000L, 10 * 60_000L, true); else -> watch.release(4_000L, 60_000L, true, fuss == 2) }
+        val said = if (why == 2 && fuss > 1) min(fuss, 3) + 2 else why
         if (why == 0) try { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-        h.postDelayed({ if (big.busy) { stage.play(Act.NONE); stage.fly(Fly.HOME); stage.landed { if (big.busy) big.close { brain.afterBlock(why) } } } }, if (why == 0) 240 else 40)
+        h.postDelayed({ if (big.busy) { stage.play(Act.NONE); stage.fly(Fly.HOME); stage.landed { if (big.busy) big.close { brain.afterBlock(said) } } } }, if (why == 0) 240 else 40)
     }
     fun previewBlock() { h.postDelayed({ hotNext = !hotNext; block(hotNext, null) }, 700) }
     private var hotNext = false
@@ -343,7 +348,14 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     override fun hideBubble() { tapBubble = null; val b = bub ?: return; b.animate().alpha(0f).setDuration(160).withEndAction { b.visibility = View.GONE }.start() }
     private fun pop(b: BubbleView) { b.animate().cancel(); if (b.visibility != View.VISIBLE) { b.visibility = View.VISIBLE; b.alpha = 0f }; b.animate().alpha(1f).setDuration(140).start() }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun ensureBubble(): BubbleView = bub ?: BubbleView(ui, dp(232)).also { b ->
+        // 글을 넘기다가 말풍선을 스치면, 누른 걸로 치지 않고 말풍선만 치움
+        val far = ViewConfiguration.get(this).scaledTouchSlop * 1.5f; var x0 = 0f; var y0 = 0f; var swept = false
+        b.setOnTouchListener { v, e ->
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) { x0 = e.rawX; y0 = e.rawY; swept = false }
+            if (!swept && hypot(e.rawX - x0, e.rawY - y0) > far) { swept = true; v.isPressed = false; brain.dismiss(); watch.wake() }; swept
+        }
         b.setOnClickListener { val f = tapBubble; if (f != null) { brain.dismiss(); f() } else if (!b.hurry()) { if (p.key.isEmpty()) openSettings() else openInput() } }
         bp = params(WRAP, WRAP, 0).apply { title = "클로드짱 말풍선" }; b.visibility = View.GONE; add(b, bp!!); bub = b
     }
