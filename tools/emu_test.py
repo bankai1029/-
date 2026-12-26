@@ -85,6 +85,9 @@ def poke():
         x, y = body(); tap(x, y - 1.25 * m); time.sleep(2)
         if window("클로드짱 메뉴"): return
         print("메뉴가 안 떠서 다시 누름", flush=True); time.sleep(2)
+def hold(x0, y0, x1, y1):
+    """0.7초 넘게 누르고 있다가 끌어 옮김"""
+    L = [f"input motionevent DOWN {int(x0)} {int(y0)}", "sleep 1.1"] + [f"input motionevent MOVE {int(x0 + (x1 - x0) * i / 6)} {int(y0 + (y1 - y0) * i / 6)}" for i in range(1, 7)] + [f"input motionevent UP {int(x1)} {int(y1)}"]; sh("; ".join(L))
 def eye(name=None):
     """구석의 눈동자 단추를 누름: 클로드짱이 숨거나 다시 나옴"""
     b = window("클로드짱 눈동자")
@@ -227,7 +230,8 @@ for _ in range(3): # 가상 폰의 화면 녹화가 일찍 끊길 때가 있어�
     if k > 60: break
 check(hit == 0 and (k > 60 or not shutil.which("ffmpeg")), f"옆으로 튀지 않음 ({hit}번)"); time.sleep(8)
 w0 = window("클로드짱"); poke(); shot("float_menu"); check(window("클로드짱") == w0, "움직이는 동안 창이 그대로"); menu("신발"); shot("float_shoes", 3)
-fx, fy = body(); during(f"input swipe {int(fx)} {int(fy-.55*m)} {int(W*.30)} {int(H*.55-.55*m)} 2600", "float_drag", 1.6); shot("float_dropped", 2.5)
+fx, fy = body(); sh(f"input swipe {int(fx)} {int(fy-.55*m)} {int(W*.30)} {int(H*.55-.55*m)} 400"); time.sleep(1.5); q = body(); check(abs(q[0] - fx) < 4 and abs(q[1] - fy) < 4, "바로 끌면 안 옮겨짐")
+hold(fx, fy - .55 * m, W * .30, H * .55 - .55 * m); shot("float_dropped", 2.5)
 fx, fy = body(); print("옮긴 자리", int(fx), int(fy), "목표", int(W * .30), int(H * .55), flush=True); check(abs(fx - W * .30) < 20 and abs(fy - H * .55) < 20, "끌어 옮긴 자리")
 poke(); shot("float_menu_left"); menu("말 걸기"); shot("float_talk_nokey", 2.5); sh("service call statusbar 1"); shot("notification", 3); sh("service call statusbar 2"); time.sleep(5)
 
@@ -249,6 +253,15 @@ if prefs(boot=True, floating=True, size=250, fx=.84, fy=.86, pose=12, poseBox="0
     film("kiss", 10, lambda: menu("Claude"), rows=3); shot("kiss_after", 1); check(window("클로드짱 무대") is None, "뽀뽀 뒤 큰 무대가 치워짐"); sh("input keyevent 3"); time.sleep(2)
 prefs(pose=0, poseBox=""); boot(); time.sleep(8)
 sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19"); shot("float_low", 4); sh("dumpsys battery reset"); time.sleep(2)
+
+# 다른 앱에서 글을 쓸 때 자판 뒤에 있는지
+sh("settings put secure show_ime_with_hard_keyboard 1"); sh("am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact"); time.sleep(5)
+for _ in range(8):
+    b = next((x[3] for x in nodes() if x[0] in ("First name", "Name")), None)
+    if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(4); break
+    press("CANCEL", "Cancel", "Skip", must=False, wait=2)
+i = shot("keyboard"); f = re.search(r"mInputShown=(\w+)", sh("dumpsys input_method")); x, y = body(); k = hair(i, head()); print("자판", f and f[1], "몸", x, y, "머리카락", round(k, 3), flush=True); check(bool(f) and f[1] == "true" and k < .02, "클로드짱이 자판 뒤에 있음")
+sh("input text Hello"); time.sleep(1); shot("keyboard_typed"); check(any("Hello" in x[0] for x in nodes()), "자판이 떠 있어도 글이 써짐"); sh("input keyevent 4; input keyevent 3"); time.sleep(3)
 
 # 가로 화면에서도 보이는지 (유튜브 전체 화면처럼)
 def turn(r): sh(f"settings put system accelerometer_rotation 0; cmd window user-rotation lock {r}; wm user-rotation lock {r}; settings put system user_rotation {r}")

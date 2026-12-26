@@ -53,6 +53,8 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     companion object {
         private const val STOP = "com.bankai.claudechan.STOP"
         const val ASK = "com.bankai.claudechan.ASK"
+        /** 포커스를 안 받는 창에 이걸 붙이면 자판 뒤에 깔림 */
+        private const val UNDER_KEYS = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
         private const val OUT = "com.bankai.claudechan.OUT"
         private const val CH = "float"
         const val SMALLEST = 110; const val LARGEST = 560
@@ -168,14 +170,14 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
 
     // ───────── 창 ─────────
     private fun params(w: Int, hh: Int, extra: Int) = WindowManager.LayoutParams(w, hh, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or extra, PixelFormat.TRANSLUCENT).apply {
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or UNDER_KEYS or extra, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.LEFT; title = "클로드짱"
         if (Build.VERSION.SDK_INT >= 30) { fitInsetsTypes = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         // 안드로이드는 창이 움직일 때마다 미끄러지는 효과를 넣는데, 그러면 옮길 때 몸이 뒤처지고 옆으로 밀려 보임
         if (Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false) else try { val f = WindowManager.LayoutParams::class.java.getField("privateFlags"); f.setInt(this, f.getInt(this) or 0x40) } catch (_: Throwable) {}
     }
     /** 화면 전체 무대. 손길을 안 받는 창으로 만들면 안드로이드가 투명도를 80%로 낮춰서 얼굴이 비쳐 보인다 */
-    private fun whole(): WindowManager.LayoutParams { val s = screenSize(); return params(s.x, s.y, 0).apply { title = "클로드짱 무대" } }
+    private fun whole(): WindowManager.LayoutParams { val s = screenSize(); return params(s.x, s.y, 0).apply { title = "클로드짱 무대"; flags = flags and UNDER_KEYS.inv() } }  // 가로막을 때 단추가 자판에 가리지 않게
 
     /** 도중에 '다른 앱 위에 표시'가 꺼졌으면 조용히 물러남 */
     private fun add(v: View, q: WindowManager.LayoutParams): Boolean = try { wm.addView(v, q); true } catch (e: Exception) { Log.w("claudechan", "창을 띄울 수 없음", e); h.post { stopSelf() }; false }
@@ -495,7 +497,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         root.addView(c, FrameLayout.LayoutParams(MATCH, WRAP).apply { val m = dp(6); setMargins(m, m, m, m) })
         root.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeInput(); false }
         val s = screenSize(); val q = params(minOf(s.x - dp(24), dp(440)), WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
-        q.flags = q.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv(); q.x = (s.x - q.width) / 2; q.title = "클로드짱 입력"; q.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        q.flags = q.flags and (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or UNDER_KEYS).inv(); q.x = (s.x - q.width) / 2; q.title = "클로드짱 입력"; q.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
         root.measure(View.MeasureSpec.makeMeasureSpec(q.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED); val tall = root.measuredHeight; val shelf = (s.y * (if (shot != null) .34f else .45f)).toInt()
         if (!land && (room.hy + .24f) * m < shelf) { // 키보드에 가리지 않게 입력칸 위에 올라섬
             q.y = shelf; if (back == null) back = floatArrayOf(footX, footY); if (!Poses.low(p)) stage.play(Act.HOP); glideTo(footX.coerceIn(q.x + .32f * m, q.x + q.width - .32f * m), shelf + dp(8) - .055f * m)

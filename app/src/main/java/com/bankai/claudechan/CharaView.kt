@@ -79,6 +79,8 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
     private val lookAway = Runnable { stage.cmd(Native.LOOK, 0f, 0f, 0f) }
     private val still = Runnable { if (mode == 2) stage.cmd(Native.SHOVE, 0f, 0f) }
 
+    private companion object { const val HOLD = 700L }
+
     private fun grab() { mode = 2; stage.cmd(Native.GRAB, 1f); cb.onGrab() }
     private fun apart(e: MotionEvent) = hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0)).coerceAtLeast(slop.toFloat())
     private fun midX(e: MotionEvent) = (e.getX(0) + e.getX(1)) / 2 + e.rawX - e.x
@@ -106,7 +108,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
             MotionEvent.ACTION_DOWN -> {
                 down = true; mode = 0; far = false; ax = e.rawX; ay = e.rawY; cb.onFinger(true); rx = e.rawX; ry = e.rawY; t0 = e.eventTime; lt = t0
                 part = stage.hit(e.x, e.y, slack); main.removeCallbacks(lookAway)
-                stage.cmd(Native.LOOK, e.x, e.y, 1f); main.postDelayed(longPress, 420)
+                stage.cmd(Native.LOOK, e.x, e.y, 1f); main.postDelayed(longPress, HOLD)
             }
             MotionEvent.ACTION_POINTER_DOWN -> if (down && canDrag && e.pointerCount == 2 && mode < 3) begin(apart(e), midX(e), midY(e))
             MotionEvent.ACTION_MOVE -> {
@@ -116,7 +118,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
                 val far = hypot(e.rawX - rx, e.rawY - ry)
                 if (mode == 0 && far > slop) {
                     main.removeCallbacks(longPress)
-                    if (part == Part.HEAD || part == Part.HAIR || part == Part.PIN) { mode = 1; cb.onPat(true, 0) } else if (canDrag) grab()
+                    if (part == Part.HEAD || part == Part.HAIR || part == Part.PIN) { mode = 1; cb.onPat(true, 0) } // 다른 데는 가만히 HOLD 만큼 누르고 있어야만 옮겨짐
                 }
                 when (mode) {
                     1 -> { val hd = stage.head(); stage.cmd(Native.PAT, 1f, (e.x - hd[0]) / hd[2].coerceAtLeast(1f)) }
