@@ -18,8 +18,14 @@ def adb(*a, t=90, raw=False):
 def sh(c, t=90): return adb("shell", c, t=t)
 def shot(name, wait=0.0):
     global n
-    time.sleep(wait); n += 1; b = subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=subprocess.PIPE, timeout=60).stdout
-    open(f"{OUT}/{n:02d}_{name}.png", "wb").write(b); print("찍음", n, name, len(b), flush=True); return Image.open(io.BytesIO(b)).convert("RGB")
+    time.sleep(wait); n += 1
+    for k in range(4): # 화면이 돌아가는 도중 같은 때에는 빈 그림을 줄 때가 있음
+        b = subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=subprocess.PIPE, timeout=60).stdout
+        try: i = Image.open(io.BytesIO(b)).convert("RGB"); break
+        except Exception:
+            if k == 3: raise
+            print("다시 찍음", name, len(b), flush=True); time.sleep(1)
+    open(f"{OUT}/{n:02d}_{name}.png", "wb").write(b); print("찍음", n, name, len(b), flush=True); return i
 bad = []
 def check(ok, what): print("좋음" if ok else "틀림!", what, flush=True); ok or bad.append(what)
 def hair(im, box):
@@ -228,7 +234,13 @@ sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19");
 
 # 가로 화면에서도 보이는지 (유튜브 전체 화면처럼)
 def turn(r): sh(f"settings put system accelerometer_rotation 0; cmd window user-rotation lock {r}; wm user-rotation lock {r}; settings put system user_rotation {r}")
-sh("am start -a android.intent.action.VIEW -d https://example.com"); time.sleep(5); turn(1); i = shot("landscape", 5); b = window("클로드짱"); print("가로 창", b, i.size, flush=True)
+def rotate(land, name):
+    """정말 돌아갈 때까지 돌림. 앱이 막 켜지는 중이거나 홈 화면이면 안 먹는 안드로이드가 있음"""
+    for _ in range(6):
+        turn(1 if land else 0); i = shot(name, 4)
+        if (i.width > i.height) == land: return i
+    check(False, "화면 돌리기: " + name); return i
+sh("am start -a android.intent.action.VIEW -d https://example.com"); time.sleep(6); i = rotate(True, "landscape"); b = window("클로드짱"); print("가로 창", b, i.size, flush=True)
 if b and i.width > i.height:
     k = (b[3] - b[1]) / 2.08; x, y = (b[0] + b[2]) / 2, b[3] - .07 * k; seen(i, "가로 화면", (x - .2 * k, y - 1.8 * k, x + .2 * k, y - 1.35 * k)); tap(x, y - 1.25 * k); shot("landscape_menu", 2.5); menu("Claude")
     for _ in range(40):
@@ -296,11 +308,8 @@ web(); time.sleep(6); T["또 봤을 때"] = appear("또 봤을 때"); shot("bloc
 T["비켜선 뒤 새 그림"] = appear("비켜선 뒤 새 그림", other=True); shot("block_new", 1.2); Web.now = "plain"; release(0); web(); time.sleep(6)
 T["가만히 두고"] = appear("가만히 두고 12초 뒤", lambda: time.sleep(12)); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
 # 맨 위에 나온 그림, 그리고 가로 화면 (클로드짱이 그림을 따라가서 막는지는 찍은 화면으로 확인)
-Web.top = 1; time.sleep(1); T["맨 위 그림"] = appear("맨 위 그림", scroll); shot("block_top", 1.6); Web.now = "plain"; release(0); web(); turn(1); time.sleep(7); T["가로 화면"] = appear("가로 화면", lambda: sh("input swipe 700 400 700 380 100")); i = shot("block_land", 1.8); Web.now = "plain"; time.sleep(.8); tap(*((44 + 115) * D, H * 0 + i.height - (20 + 24 + 114) * D)); time.sleep(4); check(window("클로드짱 무대") is None, "가로에서도 단추로 비켜섬"); Web.top = 0; web(); time.sleep(3)
-for _ in range(5): # 홈 화면에서 세우면 안 먹는 안드로이드가 있어서, 크롬이 앞에 나온 다음에 세우고 정말 세로가 됐는지 봄 (가로면 그림이 잘려서 나옴)
-    turn(0); i = shot("portrait_again", 4)
-    if i.height > i.width: break
-check(i.height > i.width, "다시 세로로"); time.sleep(3)
+Web.top = 1; time.sleep(1); T["맨 위 그림"] = appear("맨 위 그림", scroll); shot("block_top", 1.6); Web.now = "plain"; release(0); web(); time.sleep(4); rotate(True, "web_land"); time.sleep(4); T["가로 화면"] = appear("가로 화면", lambda: sh("input swipe 700 400 700 380 100")); i = shot("block_land", 1.8); Web.now = "plain"; time.sleep(.8); tap(*((44 + 115) * D, H * 0 + i.height - (20 + 24 + 114) * D)); time.sleep(4); check(window("클로드짱 무대") is None, "가로에서도 단추로 비켜섬"); Web.top = 0; web(); time.sleep(3)
+rotate(False, "portrait_again"); time.sleep(4)
 T["움직이는 영상"] = appear("9초째 움직이는 화면", movie); Web.moving = 0; time.sleep(1.2); t0 = time.time(); release(2); shot("block_wrong", 1); check(waitlog("가로막기 시작", t0, 26) is None, "오해라고 하면 같은 그림은 다시 안 막음"); Web.now = "plain"; time.sleep(1)
 print("known", sh(f"ls -l /data/data/{P}/files/known.bin").strip(), flush=True); check(all(v is not None and v < 9 for v in T.values()), "매번 막음 " + " ".join(f"{k} {v * 1000:.0f}ms" if v else f"{k} 못 막음" for k, v in T.items()))
 sh(f"rm -f /data/data/{P}/files/known.bin"); print("알림", re.findall(r"foregroundServiceType=\S+|types=\S+", sh(f"dumpsys activity services {P}"))[:4], flush=True); poke(); shot("eyes_open_menu"); menu("눈"); shot("eyes_off", 2.5)
