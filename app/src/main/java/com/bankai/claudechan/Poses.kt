@@ -46,8 +46,8 @@ object Poses {
     /** 앉거나 쪼그린 포즈인지: 뛰거나 허리를 숙이는 동작은 하지 않음 */
     fun low(p: Prefs) = p.pose != 0 && room(p).hy < 1.42f
 
-    /** 창이 이만큼은 되어야 팔을 뻗어도 잘리지 않음. 동작을 모두 그려 보고 잰 값 */
-    private val BASE = Extent(.50f, .50f, 2.01f, .07f, 0f, 1.625f)
+    /** 창이 이만큼은 되어야 팔을 뻗어도 잘리지 않음. 동작을 모두 그려 보고 잰 값(기지개만 빼고. Stage.snug). 안드로이드 12부터는 창 안의 빈 곳이 뒤쪽 앱의 손길을 막으므로 바짝 줄임 */
+    private val BASE = Extent(.46f, .48f, 1.84f, .07f, 0f, 1.625f)
     fun room(p: Prefs): Extent {
         val b = if (p.pose == 0) null else p.poseBox.split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 6 }; if (b == null) return BASE
         return Extent(maxOf(BASE.l, b[0] * 1.06f + .02f), maxOf(BASE.r, b[1] * 1.06f + .02f), maxOf(BASE.t, b[2] * 1.04f + .02f), maxOf(BASE.u, b[3] * 1.05f + .03f), b[4], b[5])

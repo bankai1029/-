@@ -77,7 +77,9 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     /** 엔진에 할 일 맡기기 (GL 준비 전이면 준비된 뒤에 실행) */
     fun run(f: (Long) -> Unit) { h.post { if (glOk) f(nat) else if (!failed) waiting.add(f) } }
     fun cmd(op: Int, a: Float = 0f, b: Float = 0f, c: Float = 0f) = run { Native.cmd(it, op, a, b, c) }
-    fun play(act: Int, speed: Float = 1f) = cmd(Native.PLAY, act.toFloat(), speed)
+    /** 몸에 딱 맞는 작은 창에 있음: 머리 위로 팔을 쭉 뻗는 기지개는 하품으로 바꿈 */
+    var snug = false
+    fun play(act: Int, speed: Float = 1f) = cmd(Native.PLAY, (if (snug && act == Act.STRETCH) Act.YAWN else act).toFloat(), speed)
     fun mood(m: Int, strength: Float, sec: Float) = cmd(Native.MOOD, m.toFloat(), strength, sec)
     /** 가로막을 때 설 자리와 표정 */
     fun aim(s: Shield, hot: Boolean) { cmd(Native.AIM, s.x, s.y, s.raise); cmd(Native.HEAT, if (hot) 1f else 0f) }

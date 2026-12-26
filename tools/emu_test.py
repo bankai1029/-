@@ -244,8 +244,8 @@ c and sh(f"input swipe {(c[0] + c[2]) // 2} {(c[1] + c[3]) // 2} {W - 20} 0 500"
 
 # 두 손가락으로 크기 바꾸기
 b0 = window("클로드짱"); film("pinch", 6, lambda: pinch(fx, fy - .9 * m, fx + 60, fy - 1.0 * m, fx + 330, fy - 1.9 * m)); i = shot("pinch_big", 2.5); b1 = window("클로드짱"); print("크기", b0, "→", b1, flush=True)
-check(b0 and b1 and (b1[3] - b1[1]) > (b0[3] - b0[1]) * 1.25, "두 손가락으로 커짐"); check(window("클로드짱 무대") is None, "큰 무대가 치워짐"); seen(i, "커진 모습", head((b1[3] - b1[1]) / 2.08))
-k1 = (b1[3] - b1[1]) / 2.08; x = (b1[0] + b1[2]) / 2; y = b1[3] - .07 * k1; pinch(x, y - .9 * k1, x + 330, y - 1.5 * k1, x + 70, y - 1.0 * k1); time.sleep(3); b2 = window("클로드짱"); shot("pinch_small"); check(b2 and (b2[3] - b2[1]) < (b1[3] - b1[1]) * .8, "두 손가락으로 작아짐")
+check(b0 and b1 and (b1[3] - b1[1]) > (b0[3] - b0[1]) * 1.25, "두 손가락으로 커짐"); check(window("클로드짱 무대") is None, "큰 무대가 치워짐"); seen(i, "커진 모습", head((b1[3] - b1[1]) / 1.91))
+k1 = (b1[3] - b1[1]) / 1.91; x = (b1[0] + b1[2]) / 2; y = b1[3] - .07 * k1; pinch(x, y - .9 * k1, x + 330, y - 1.5 * k1, x + 70, y - 1.0 * k1); time.sleep(3); b2 = window("클로드짱"); shot("pinch_small"); check(b2 and (b2[3] - b2[1]) < (b1[3] - b1[1]) * .8, "두 손가락으로 작아짐")
 
 # Claude 열기: 뽀뽀. 그리고 포즈를 잡은 채로도
 if prefs(boot=True, floating=True, size=250, fx=.84, fy=.86, pose=12, poseBox="0.30,0.30,1.43,0.03,-0.03,1.20", shoes=True):
@@ -254,7 +254,12 @@ if prefs(boot=True, floating=True, size=250, fx=.84, fy=.86, pose=12, poseBox="0
 prefs(pose=0, poseBox=""); boot(); time.sleep(8)
 sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19"); shot("float_low", 4); sh("dumpsys battery reset"); time.sleep(2)
 
+# 눈에 보이는 몸만 반응하는지: 창 안의 빈 곳(다리 옆, 머리 옆)은 눌러도 조용하고, 몸은 반응
+prefs(boot=True, floating=True, fx=.70, fy=.95, pose=0, poseBox="", size=250); boot(); time.sleep(9); x, y = body()
+for dx, dy, on in ((-.33, .35, 0), (.33, .35, 0), (-.33, 1.68, 0), (.36, 1.68, 0), (0, 1.62, 1), (0, 1.0, 1), (.05, .4, 1), (0, .55, 1)):
+    tap(x + dx * m, y - dy * m); time.sleep(1.3); check((window("클로드짱 메뉴") is not None) == bool(on), f"누른 곳 {dx},{dy} {'반응' if on else '조용'}"); tap(30, 300); time.sleep(1.2)
 # 다른 앱에서 글을 쓸 때 자판 뒤에 있는지
+prefs(fx=.84, fy=.95); boot(); time.sleep(9)
 sh("settings put secure show_ime_with_hard_keyboard 1"); sh("am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact"); time.sleep(5)
 for _ in range(8):
     b = next((x[3] for x in nodes() if x[0] in ("First name", "Name")), None)
@@ -262,6 +267,7 @@ for _ in range(8):
     press("CANCEL", "Cancel", "Skip", must=False, wait=2) or (sh("am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact"), time.sleep(8))   # 연락처 앱이 처음에 저절로 닫히는 안드로이드가 있음
 i = shot("keyboard"); f = re.search(r"mInputShown=(\w+)", sh("dumpsys input_method")); x, y = body(); k = hair(i, head()); print("자판", f and f[1], "몸", x, y, "머리카락", round(k, 3), flush=True); check(bool(f) and f[1] == "true" and k < .02, "클로드짱이 자판 뒤에 있음")
 sh("input text Hello"); time.sleep(1); shot("keyboard_typed"); check(any("Hello" in x[0] for x in nodes()), "자판이 떠 있어도 글이 써짐"); sh("input keyevent 4; input keyevent 3"); time.sleep(3)
+prefs(fy=.86); boot(); time.sleep(8)
 
 # 가로 화면에서도 보이는지 (유튜브 전체 화면처럼)
 def turn(r): sh(f"settings put system accelerometer_rotation 0; cmd window user-rotation lock {r}; wm user-rotation lock {r}; settings put system user_rotation {r}")
@@ -273,7 +279,7 @@ def rotate(land, name):
     check(False, "화면 돌리기: " + name); return i
 sh("am start -a android.intent.action.VIEW -d https://example.com"); time.sleep(6); i = rotate(True, "landscape"); b = window("클로드짱"); print("가로 창", b, i.size, flush=True)
 if b and i.width > i.height:
-    k = (b[3] - b[1]) / 2.08; x, y = (b[0] + b[2]) / 2, b[3] - .07 * k; seen(i, "가로 화면", (x - .2 * k, y - 1.8 * k, x + .2 * k, y - 1.35 * k)); tap(x, y - 1.25 * k); shot("landscape_menu", 2.5); menu("Claude")
+    k = (b[3] - b[1]) / 1.91; x, y = (b[0] + b[2]) / 2, b[3] - .07 * k; seen(i, "가로 화면", (x - .2 * k, y - 1.8 * k, x + .2 * k, y - 1.35 * k)); tap(x, y - 1.25 * k); shot("landscape_menu", 2.5); menu("Claude")
     for _ in range(40):
         if window("클로드짱 무대"): break
         time.sleep(.2)

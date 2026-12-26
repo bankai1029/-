@@ -2,6 +2,8 @@ package com.bankai.claudechan
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
@@ -9,8 +11,10 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import android.view.ViewConfiguration
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 /** 투명 배경 위에 클로드짱을 보여주는 뷰. cap 은 그림의 긴 쪽 최대 픽셀(0 이면 그대로) */
 @SuppressLint("ViewConstructor")
@@ -42,6 +46,18 @@ class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap:
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { stage.surface(pane, null, 0, 0); s?.release(); s = null; return true }
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) { frames++; if (waits.isNotEmpty()) { val now = waits.filter { it.first <= frames }; waits.removeAll(now.toSet()); now.forEach { postOnAnimation(it.second) } }; if (pane.clean) blank?.let { blank = null; postOnAnimation(it) } }
 
+    private var peep: Bitmap? = null
+    /** 지금 보이는 그림에서 (x, y) 둘레 near(px) 안에 몸이 그려져 있는지. 다리 사이처럼 양옆이 다 몸인 좁은 틈(gap)도 몸으로 침. 머리카락이나 옷자락까지 눈에 보이는 그대로. 그림을 못 읽으면 null */
+    fun solid(x: Float, y: Float, near: Float, gap: Float): Boolean? {
+        if (!isAvailable || width < 1 || height < 1) return null
+        val z = min(1f, 360f / max(width, height)); val w = max(1, (width * z).toInt()); val h = max(1, (height * z).toInt()); val b = peep?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { peep = it }
+        try { b.eraseColor(0); getBitmap(b) } catch (e: Exception) { return null }
+        val r = near * z; val n = ceil(r).toInt(); val cx = (x * z).toInt(); val cy = (y * z).toInt()
+        fun body(a: Int, c: Int) = a in 0 until w && c in 0 until h && Color.alpha(b.getPixel(a, c)) > 150   // 발밑 그림자는 흐려서 안 걸림
+        for (j in -n..n) for (i in -n..n) if (i * i + j * j <= r * r + 1 && body(cx + i, cy + j)) return true
+        val g = 1..ceil(gap * z).toInt(); return g.any { body(cx - it, cy) } && g.any { body(cx + it, cy) }
+    }
+
     /** 새 그림이 n 번 화면에 나간 뒤에 실행 */
     fun after(n: Int, f: () -> Unit) { waits.add(frames + n to f) }
     /** 비워 둔 그림이 화면에 나간 뒤에 실행 */
@@ -50,7 +66,7 @@ class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap:
 }
 
 /** 손짓을 "톡", "쓰다듬기", "들어서 옮기기", "두 손가락으로 크기 바꾸기"로 나눔 */
-class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, private val canDrag: Boolean) {
+class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, private val canDrag: Boolean, private val solid: ((Float, Float) -> Boolean?)? = null) {
     interface Callback {
         /** 첫 손가락이 닿음 / 다 떨어짐 */
         fun onFinger(on: Boolean) {}
@@ -107,8 +123,8 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 down = true; mode = 0; far = false; ax = e.rawX; ay = e.rawY; cb.onFinger(true); rx = e.rawX; ry = e.rawY; t0 = e.eventTime; lt = t0
-                part = stage.hit(e.x, e.y, slack); main.removeCallbacks(lookAway)
-                stage.cmd(Native.LOOK, e.x, e.y, 1f); main.postDelayed(longPress, HOLD)
+                main.removeCallbacks(lookAway); part = when (solid?.invoke(e.x, e.y)) { null -> stage.hit(e.x, e.y, slack); false -> Part.NONE; true -> stage.hit(e.x, e.y, slack * 3).let { if (it == Part.NONE) Part.ARM else it } }
+                if (!canDrag || part != Part.NONE) { stage.cmd(Native.LOOK, e.x, e.y, 1f); main.postDelayed(longPress, HOLD) }   // 몸이 아닌 빈 곳을 누르면 아무 반응도 안 함
             }
             MotionEvent.ACTION_POINTER_DOWN -> if (down && canDrag && e.pointerCount == 2 && mode < 3) begin(apart(e), midX(e), midY(e))
             MotionEvent.ACTION_MOVE -> {
@@ -128,7 +144,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
                         stage.cmd(Native.SHOVE, (dx / dt).coerceIn(-4000f, 4000f), (-dy / dt).coerceIn(-4000f, 4000f)); cb.onDrag(dx, dy, dx / dt, dy / dt)
                         main.removeCallbacks(still); main.postDelayed(still, 60)
                     }
-                    else -> stage.cmd(Native.LOOK, e.x, e.y, 1f)
+                    else -> if (!canDrag || part != Part.NONE) stage.cmd(Native.LOOK, e.x, e.y, 1f)
                 }
             }
             MotionEvent.ACTION_POINTER_UP -> if (mode == 3 && (!far || e.actionIndex == 0)) { mode = 4; cb.onPinchEnd() }

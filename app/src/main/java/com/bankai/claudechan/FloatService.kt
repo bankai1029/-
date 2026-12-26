@@ -103,7 +103,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     private var land = false
     private var size = 250                           // 지금 방향에서의 키(dp)
     private var footX = 0f; private var footY = 0f   // 발이 있는 화면 위치(px)
-    private var room = Extent(.5f, .5f, 2.01f, .07f, 0f, 1.625f)   // 포즈가 차지하는 자리(m)
+    private var room = Extent(.46f, .48f, 1.84f, .07f, 0f, 1.625f)   // 포즈가 차지하는 자리(m)
     private var left = 0; private var above = 0; private var under = 0  // 창 안에서 발의 위치(px)
     private val region = Region()
     private val m get() = dp(size) / 1.80f     // 1m 당 px
@@ -118,7 +118,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         inst = this
         view = CharaView(this, 1024); view.alpha = 0f; view.contentDescription = "클로드짱"; view.arrange = { _, _ -> Spot(left.toFloat(), under.toFloat(), m) }
         stage.onReady = { h.post { if (!tucked) view.animate().alpha(1f).setDuration(240).start() } }; stage.onFail = { h.post { stopSelf() } }
-        brain = Brain(this, Brain.Place.FLOAT); brain.occupied = { big.busy || blocking }; touch = Toucher(this, stage, this, true); view.setOnTouchListener { _, e -> touch.onTouch(e) }
+        brain = Brain(this, Brain.Place.FLOAT); brain.occupied = { big.busy || blocking }; stage.snug = true; touch = Toucher(this, stage, this, true) { x, y -> view.solid(x, y, dp(6).toFloat(), .13f * m) }; view.setOnTouchListener { _, e -> touch.onTouch(e) }
         big = Big(ui, stage, view, { v -> add(v, whole()) }, { v -> try { wm.removeViewImmediate(v) } catch (_: Exception) {} }); watch = Watch(this, this)
         box = FrameLayout(this); box.addView(view, FrameLayout.LayoutParams(MATCH, MATCH)); box.visibility = View.GONE; box.setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) watch.wake(); false }
         if (Build.VERSION.SDK_INT >= 35) net = Net(this, wm, { f -> params(1, 1, f) }, { e -> touch.onFar(e) }).also { if (!add(it.view, it.q)) return } // 몸보다 먼저 넣어야 몸 뒤에 깔림
