@@ -71,6 +71,7 @@ class Watch(private val c: Context, private val cb: Callback) {
     private var paused = false
     private var restUntil = 0L
     private var gone = emptyList<FloatArray>(); private var sameUntil = 0L; private var softUntil = 0L   // gone: 방금 비켜 준 화면에 있던 그림들
+    private var lean = 0f; private var leanUntil = 0L                          // 노골적인 그림은 한 장 나오면 잇따라 나오기 마련이라, 막은 뒤 5분은 그림 쪽 기준을 후하게. 오해였으면 10분은 깐깐하게
     @Volatile private var guard = 0
     @Volatile private var sense = 1
     @Volatile var on = false
@@ -88,7 +89,7 @@ class Watch(private val c: Context, private val cb: Callback) {
         h.post {
             val t = now(); restUntil = t + quiet; sameUntil = t + same; if (soft) softUntil = t + 10 * 60_000L; val b = buf; val l = spots.map { Look(it.x, it.y, it.w, it.h) }
             rank = LOW; gone = try { if (b != null) for (q in l.chunked(lanes)) see(b, q, 1e9f); l.filter { it.score > MID[sense] - .6f }.map { it.e } } catch (e: Exception) { Log.w("claudechan", "그림을 다시 못 봄", e); emptyList() }
-            if (wrong) known.add(gone); again(); plan(restUntil - now())
+            if (wrong) { known.add(gone); if (drawn) { lean = -1f; leanUntil = t + 10 * 60_000L } }; again(); plan(restUntil - now())
         }
     }
     fun pause(v: Boolean) { h.post { paused = v; if (v) untie() else { again(); plan(300) } } }
@@ -149,7 +150,7 @@ class Watch(private val c: Context, private val cb: Callback) {
     fun shot(done: (Bitmap?) -> Unit) { h.post { stay = false; untie(); val b = fresh(1500)?.let { Bitmap.createBitmap(it, 0, 0, min(w, it.width), min(hh, it.height)) }; again(); main.post { done(b) } } }
 
     // ───────── 야한 장면 살피기 ─────────
-    private class Look(val x: Int, val y: Int, val w: Int, val h: Int) { val out = FloatArray(6); val e = FloatArray(512); var ms = 0L; val score get() = out[0] }
+    private class Look(val x: Int, val y: Int, val w: Int, val h: Int) { val out = FloatArray(7); val e = FloatArray(512); var ms = 0L; val score get() = out[0] }
     private val lanes: Int; private val pool: ExecutorService; private val tids = Collections.synchronizedSet(LinkedHashSet<Int>())
     private var hint: Any? = null; private var asked = false                   // 안드로이드 12부터: 계산이 급하다고 알려서 CPU 속도를 빨리 올리게 함
     private val plan = IntArray(3 + 96)
@@ -181,6 +182,7 @@ class Watch(private val c: Context, private val cb: Callback) {
     /** 한 번 살핌. 화면이 바뀌어서 계산을 했으면 true */
     private fun step(t: Long): Boolean {
         if (net == 0L) net = Native.eyeOpen(c.assets); if (net == 0L) return false
+        if (t >= leanUntil) lean = 0f; Native.eyeLean(net, lean)
         val first = !tied; val got = fresh(if (first) 700 else 0); if (first) { misses = if (got == null) misses + 1 else 0; if (misses >= 3) stay = true }; val b = got ?: (if (held) buf else null) ?: return false; held = false
         whereAmI(); val n = Native.eyePlan(net, b, w, hh, me[0], me[1], me[2], me[3], plan); black(t); if (n == 0) return false
         // 영상이 오래 이어지면 천천히 본다. 화면이 확 바뀌었을 땐 조금 당겨 씀. 느린 폰이면 코어 하나를 다 쓰지 않을 만큼만
@@ -195,7 +197,7 @@ class Watch(private val c: Context, private val cb: Callback) {
         // 여유가 없으면 몇 군데씩 번갈아 봄. 화면이 또 바뀌었으면 많이 바뀐 곳부터 다시
         val sets = all.chunked(lanes); val rounds = if (coins > 6 || sets.size == 1) sets else listOf(sets[turn % sets.size]); turn += rounds.size; var done = turn >= sets.size; var newer = false
         for ((i, l) in rounds.withIndex()) {
-            see(b, l, mid); top = max(top, l.maxOf { it.score }); val q = l.filter { !(s == 0 && it.out[1] < 0) && it.score >= mid && !known.has(it.e) && gone.none { g -> Known.like(g, it.e) > .9f } }.maxByOrNull { it.score }
+            see(b, l, mid); top = max(top, l.maxOf { it.score }); val q = l.filter { !(s == 0 && it.out[1] < 0) && it.score >= mid && !known.has(it.e, ::same) && gone.none { g -> same(g, it.e) > NEAR } }.maxByOrNull { it.score }
             if (q != null && (q.score >= hi || sure(b, q, SURE[s]))) { found(q); return true }
             // 살피는 사이에 화면이 확 바뀌었으면 남은 곳은 버리고 새 화면부터
             if (i < rounds.size - 1) { val f = fresh(0) ?: continue; newer = true; whereAmI(); if (Native.eyePeek(net, f, w, hh, me[0], me[1], me[2], me[3]) > 120) { done = false; break } }
@@ -212,20 +214,25 @@ class Watch(private val c: Context, private val cb: Callback) {
             (hint as? PerformanceHintManager.Session)?.reportActualWorkDuration(System.nanoTime() - t0)
         } catch (e: Throwable) { hint = null }
     }
+    /** 같은 그림인지. 만화끼리, 애니끼리는 서로 다른 그림이라도 뜻이 아주 비슷해서, 그냥 견주면 하나를 봐준 뒤에 다음 그림까지 봐주게 된다 */
+    private fun same(a: FloatArray, b: FloatArray) = Native.eyeSame(net, a, b)
     /** 아리송하면 좌우를 뒤집고 조금 당겨서 한 번 더 봄 */
     private fun sure(b: Bitmap, q: Look, need: Float): Boolean {
         val z = Look(q.x + q.w / 20, q.y + q.h / 20, q.w * 9 / 10, q.h * 9 / 10); val y = Look(q.x, q.y, q.w, q.h); see(b, listOf(y, z), 1e9f, true); return (q.score + y.score + z.score) / 3 >= need
     }
+    private var drawn = false                                                  // 마지막으로 막은 것이 그림 전용 기준으로 본 그림인지
     private fun found(q: Look) {
+        drawn = q.out[6] > 0; if (drawn && lean >= 0) { lean = 1.5f; leanUntil = now() + 5 * 60_000L }
         fun s(v: Float) = (v / k).toInt()
         val r = Rect(s(q.out[2]), s(q.out[3]), s(q.out[2] + q.out[4]), s(q.out[3] + q.out[5])); val hot = q.out[1] > 0
-        Log.i("claudechan", "야한 장면: ${"%.1f".format(q.score)}점${if (hot) " (노골)" else ""}, 그림이 나온 지 ${(System.nanoTime() - shown) / 1_000_000}ms, 계산 ${q.ms}ms x $lanes"); restUntil = now() + 1500; again(); plan(1510); main.post { if (on) cb.onLewd(hot, r) }
+        Log.i("claudechan", "야한 장면: ${"%.1f".format(q.score)}점${if (hot) " (노골)" else ""}${if (drawn) " (그림)" else ""}, 그림이 나온 지 ${(System.nanoTime() - shown) / 1_000_000}ms, 계산 ${q.ms}ms x $lanes"); restUntil = now() + 1500; again(); plan(1510); main.post { if (on) cb.onLewd(hot, r) }
     }
     /** 여러 번 만지는데도 계속 새까맣기만 하면, 캡처를 막은 화면(시크릿 탭 따위) */
     private fun black(t: Long) { if (plan[1] < 900) { blackT = 0; return }; if (blackT == 0L) { blackT = t; blackN = touches } else if (t - blackT > 4000 && touches - blackN >= 3) { blackT = 0; Log.i("claudechan", "까만 화면만 보임"); main.post { if (on) cb.onBlack() } } }
 
     companion object {
         private const val PURSE = 40f; private const val LOW = Process.THREAD_PRIORITY_DEFAULT + 4
+        private const val NEAR = .62f        // 방금 비켜 준 그림으로 보는 선. 같은 그림은 조금 넘기거나 다르게 잘라도 99%가 넘고, 다른 그림은 만화끼리라도 500번에 한 번쯤 넘음
         /**
          * 눈치에 따른 기준. 앞에서부터 둔하게, 보통, 예민하게. HIGH 를 넘으면 바로 막고, MID 를 넘으면 두 번 더 봐서 평균이 SURE 를 넘을 때 막는다.
          * 점수 0 은 평범한 화면 100장 중 1장, 0.8 은 500장 중 1장쯤이 넘는 선 (시험 화면 5,450장으로 맞춤. tools/convert_eye.py 참고)
@@ -243,13 +250,13 @@ class Known(c: Context) {
 
     init { try { if (f.exists()) DataInputStream(f.inputStream().buffered()).use { i -> repeat(min(i.readInt(), MOST)) { l.add(FloatArray(512) { i.readByte() / 127f / SPAN }) } } } catch (e: Exception) { l.clear() } }
 
-    @Synchronized fun has(e: FloatArray): Boolean = l.any { like(it, e) > SAME }
+    @Synchronized fun has(e: FloatArray, same: (FloatArray, FloatArray) -> Float): Boolean = l.any { same(it, e) > SAME }
     @Synchronized fun add(n: List<FloatArray>) { for (e in n) if (l.none { like(it, e) > .985f }) l.add(e.copyOf()); while (l.size > MOST) l.removeAt(0); if (n.isNotEmpty()) save() }
     @Synchronized fun clear() { l.clear(); f.delete() }
     private fun save() = try { DataOutputStream(f.outputStream().buffered()).use { o -> o.writeInt(l.size); for (e in l) for (v in e) o.writeByte((v * SPAN * 127).toInt().coerceIn(-127, 127)) } } catch (_: Exception) {}
 
     companion object {
-        private const val MOST = 160; private const val SPAN = 4f; const val SAME = .93f
+        private const val MOST = 160; private const val SPAN = 4f; const val SAME = .7f
         fun like(a: FloatArray, b: FloatArray): Float { var s = 0f; var x = 0f; var y = 0f; for (i in a.indices) { s += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i] }; return s / max(1e-6f, sqrt(x * y)) }
     }
 }

@@ -1,5 +1,6 @@
 // 화면 그림이 야한지 폰 안에서만 판별. 그림의 '뜻'을 숫자로 바꾸는 작은 신경망(PE-Core-Tiny)에 뜻이 적힌 문장들을 대어 본다
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -10,11 +11,15 @@ struct EyeNet { virtual ~EyeNet(); size_t used = 0; virtual bool load(const uint
 class Eye {
 public:
     static constexpr int DIM = 512, G = 14;
-    struct Look { float score = -99, hot = -99, e[DIM]; int box[4]; };    // score: 야한 정도(0 이면 반반), hot: 0 보다 크면 살짝이 아니라 노골적인 쪽, box: 야한 부분
+    struct Look { float score = -99, hot = -99, e[DIM]; int box[4]; bool art = false; };    // score: 야한 정도(0 이면 반반), hot: 0 보다 크면 살짝이 아니라 노골적인 쪽, box: 야한 부분, art: 그림 전용 기준이 더 야하다고 봄
     bool load(const std::vector<uint8_t>& d, bool quick = true);        // quick: 되는 기기면 빠른 명령어로
     bool fast() const { return fast_; }
     // rgba 그림의 (x, y, w, h) 부분을 살핌. 점수가 need 를 넘으면 어느 부분이 야한지도 찾음. flip: 좌우를 뒤집어서. 여러 스레드에서 동시에 불러도 됨
     void look(const uint8_t* rgba, int stride, int x, int y, int w, int h, bool flip, float need, Look& o) const;
+    // 그림 전용 기준을 이만큼 후하게(+) 또는 깐깐하게(-)
+    void lean(float v) { lean_ = v; }
+    // 같은 그림을 조금 다르게 잘라 본 것인지. 1 이면 똑같음. 그림체가 같으면 뜻도 비슷해지므로, 흔한 방향들은 빼고 잼
+    float same(const float* a, const float* b) const;
     // 화면에서 사진이나 영상처럼 보이는 네모들을 큰 것부터. out: x, y, 폭, 높이 순서
     static int boxes(const uint8_t* rgba, int stride, int W, int H, int* out, int max);
     // 살펴볼 곳을 중요한 순서로: 사진처럼 보이는 네모들, 화면 전체, 겹치는 정사각형들
@@ -22,8 +27,9 @@ public:
     // 클로드짱이 서 있는 네모를 양옆 색으로 메워서 판별에서 뺌
     static void hide(uint8_t* rgba, int stride, int W, int H, int x0, int y0, int x1, int y1);
 private:
-    float judge(const float* e, float* hot) const;
-    std::unique_ptr<EyeNet> net; int nh = 0, nm = 0, ns = 0; bool fast_ = false; std::vector<float> T, w, mu; float k0 = 1, k1 = 0;
+    float judge(const float* e, float* hot = nullptr, bool* drawn = nullptr) const;
+    std::atomic<float> lean_{0};
+    std::unique_ptr<EyeNet> net; int nh = 0, nm = 0, ns = 0; bool fast_ = false; std::vector<float> T, w, mu, wd, base, axes; float k0 = 1, k1 = 0, kd = 0;   // w: 사진 위주로 맞춘 보정값, wd: 노골적인 그림만 보는 기준, base 와 axes: 그림들의 평균과 흔한 방향
 };
 
 // 화면이 바뀐 곳을 기억해서, 바뀐 곳만 다시 보게 함

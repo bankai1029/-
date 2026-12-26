@@ -34,6 +34,12 @@ CC0 1.0
 ■ Open-Meteo (날씨 자료)
 https://open-meteo.com — CC BY 4.0
 
+■ LAION CLIP-based NSFW Detector (노골적인 그림을 알아보는 기준을 맞출 때 쓴 공개 자료. 그림 없이 숫자만 있음)
+https://github.com/LAION-AI/CLIP-based-NSFW-Detector
+
+MIT License — Copyright 2022, Christoph Schuhmann
+(허락 문구는 위 Phosphor Icons의 MIT License와 같음)
+
 ■ Perception Encoder, PE-Core-T16 (야한 장면 판별에 쓰는 그림 신경망)
 https://github.com/facebookresearch/perception_models
 https://huggingface.co/timm/PE-Core-T-16-384

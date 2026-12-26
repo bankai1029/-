@@ -10,7 +10,7 @@ import android.service.quicksettings.TileService
 
 /** 폰을 켜면 둥둥 모드를 다시 띄움 (설정에서 켠 경우만) */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { val p = Prefs(c); if (i.action == Intent.ACTION_BOOT_COMPLETED && p.boot && p.floating) FloatService.start(c) }
+    override fun onReceive(c: Context, i: Intent) { val p = Prefs(c); if (i.action == Intent.ACTION_BOOT_COMPLETED && p.boot && p.floating) FloatService.start(c, false) }
 }
 
 /** 빠른 설정 창의 버튼 */
@@ -31,7 +31,7 @@ class ShortcutActivity : android.app.Activity() {
         when (intent.action) {
             MainActivity.CLAUDE -> { val f = FloatService.inst; if (!Prefs(this).kiss) Launch.claude(this) else if (f != null) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ f.kiss { Launch.claude(f) } }, 350) else startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.CLAUDE)) }
             FLOAT -> if (!FloatService.toggle(this)) startActivity(Intent(this, MainActivity::class.java).setAction(FLOAT))
-            FloatService.ASK -> if (FloatService.running) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ FloatService.inst?.openInput() }, 350) else startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.TALK))
+            FloatService.ASK -> if (FloatService.running) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ FloatService.inst?.run { comeOut(false); openInput() } }, 350) else startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.TALK))
         }
         finish()
     }

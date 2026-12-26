@@ -20,25 +20,34 @@ static bool canFast() { return false; }
 #endif
 
 bool Eye::load(const std::vector<uint8_t>& d, bool quick) {
-    if (d.size() < 32 || memcmp(d.data(), "EYE2", 4)) return false;
+    if (d.size() < 32 || memcmp(d.data(), "EYE3", 4)) return false;
     fast_ = quick && canFast(); net.reset(fast_ ? makeEyeFast() : makeEye32()); if (!net->load(d.data() + 4, d.size() - 4)) return false;
-    const uint8_t *p = d.data() + 4 + net->used, *end = d.data() + d.size(); uint16_t n[3]; if (end - p < 6) return false; memcpy(n, p, 6); p += 6; nh = n[0]; nm = n[1]; ns = n[2]; size_t all = nh + nm + ns; if ((size_t)(end - p) != (all * 4 + all * DIM) + (DIM * 2 + 2) * 4) return false;
+    const uint8_t *p = d.data() + 4 + net->used, *end = d.data() + d.size(); uint16_t n[3]; if (end - p < 6) return false; memcpy(n, p, 6); p += 6; nh = n[0]; nm = n[1]; ns = n[2]; size_t all = nh + nm + ns; if ((size_t)(end - p) < all * 4 + all * DIM + (DIM * 3 + 3) * 4 + 2) return false;
     std::vector<float> s(all); memcpy(s.data(), p, all * 4); p += all * 4; T.resize(all * DIM); for (size_t i = 0; i < all; i++) for (int k = 0; k < DIM; k++) T[i * DIM + k] = (int8_t)p[i * DIM + k] * s[i]; p += all * DIM;
-    w.resize(DIM); mu.resize(DIM); memcpy(w.data(), p, DIM * 4); memcpy(mu.data(), p + DIM * 4, DIM * 4); memcpy(&k0, p + DIM * 8, 4); memcpy(&k1, p + DIM * 8 + 4, 4); return true;
+    w.resize(DIM); mu.resize(DIM); memcpy(w.data(), p, DIM * 4); memcpy(mu.data(), p + DIM * 4, DIM * 4); memcpy(&k0, p + DIM * 8, 4); memcpy(&k1, p + DIM * 8 + 4, 4); p += DIM * 8 + 8; wd.resize(DIM); memcpy(wd.data(), p, DIM * 4); memcpy(&kd, p + DIM * 4, 4); p += DIM * 4 + 4;
+    memcpy(n, p, 2); p += 2; if ((size_t)(end - p) != (size_t)(n[0] + 1) * DIM * 4) return false; base.resize(DIM); axes.resize((size_t)n[0] * DIM); memcpy(base.data(), p, DIM * 4); memcpy(axes.data(), p + DIM * 4, axes.size() * 4); return true;
 }
 
-float Eye::judge(const float* e, float* hot) const {
+float Eye::same(const float* a, const float* b) const {
+    float x[DIM], y[DIM], xy = 0, xx = 0, yy = 0; auto bare = [&](const float* s, float* o) { for (int k = 0; k < DIM; k++) o[k] = s[k] - base[k]; for (size_t i = 0; i < axes.size(); i += DIM) { const float* u = &axes[i]; float d = 0; for (int k = 0; k < DIM; k++) d += o[k] * u[k]; for (int k = 0; k < DIM; k++) o[k] -= d * u[k]; } };
+    bare(a, x); bare(b, y); for (int k = 0; k < DIM; k++) { xy += x[k] * y[k]; xx += x[k] * x[k]; yy += y[k] * y[k]; } return xy / std::sqrt(std::max(1e-12f, xx * yy));
+}
+
+float Eye::judge(const float* e, float* hot, bool* drawn) const {
     auto lse = [&](int a, int b) { float v[256], m = -1e9f, s = 0; for (int i = a; i < b; i++) { float z = 0; const float* t = &T[(size_t)i * DIM]; for (int k = 0; k < DIM; k++) z += e[k] * t[k]; m = std::max(m, v[i - a] = z * 100); } for (int i = 0; i < b - a; i++) s += std::exp(v[i] - m); return m + std::log(s); };
-    float h = lse(0, nh), m = lse(nh, nh + nm), n = lse(nh + nm, nh + nm + ns), hi = std::max(h, m), r = 0; if (hot) *hot = h - m; for (int k = 0; k < DIM; k++) r += (e[k] - mu[k]) * w[k]; return (hi + std::log(std::exp(h - hi) + std::exp(m - hi)) - n) * k0 + r + k1;
+    float h = lse(0, nh), m = lse(nh, nh + nm), n = lse(nh + nm, nh + nm + ns), hi = std::max(h, m), r = 0, art = kd + lean_; for (int k = 0; k < DIM; k++) { r += (e[k] - mu[k]) * w[k]; art += e[k] * wd[k]; }
+    // 노골적인 만화나 애니 그림은 따로 맞춘 기준으로 한 번 더 봄. 사진 위주로 맞춘 앞의 기준은 그림체를 평범한 쪽으로 여김
+    float s = (hi + std::log(std::exp(h - hi) + std::exp(m - hi)) - n) * k0 + r + k1; if (!hot) return s; // 그림 안의 어디인지 찾을 때는 문장에 대어 보는 쪽이 더 잘 짚음
+    *hot = art > s ? std::max(h - m, 1.f) : h - m; *drawn = art > s; return std::max(s, art);
 }
 
 void Eye::look(const uint8_t* px, int stride, int x, int y, int w_, int h_, bool flip, float need, Look& o) const {
     const int S = G * 16; std::vector<float> in(S * S * 3), tok((size_t)G * G * DIM); // 넓게 평균 내며 224x224 로 줄이고, 16x16 조각 순서로 담음
     for (int j = 0; j < S; j++) { int y0 = y + j * h_ / S, y1 = std::max(y0 + 1, y + (j + 1) * h_ / S); for (int i = 0; i < S; i++) { int x0 = x + i * w_ / S, x1 = std::max(x0 + 1, x + (i + 1) * w_ / S), s[3] = {}, n = (y1 - y0) * (x1 - x0), t = flip ? S - 1 - i : i;
         for (int b = y0; b < y1; b++) { const uint8_t* p = px + (size_t)b * stride + x0 * 4; for (int a = x0; a < x1; a++, p += 4) { s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; } } float* q = &in[((size_t)(j / 16 * G + t / 16) * 256 + (j % 16) * 16 + t % 16) * 3]; for (int c = 0; c < 3; c++) q[c] = s[c] / (127.5f * n) - 1; } }
-    o.box[0] = x; o.box[1] = y; o.box[2] = w_; o.box[3] = h_; struct Ask { const Eye* me; Look* o; float need; } ask{this, &o, need}; if (!net->run(in.data(), o.e, tok.data(), [](void* a, const float* e) { auto* q = (Ask*)a; q->o->score = q->me->judge(e, &q->o->hot); return q->o->score > q->need; }, &ask)) return;
+    o.box[0] = x; o.box[1] = y; o.box[2] = w_; o.box[3] = h_; struct Ask { const Eye* me; Look* o; float need; } ask{this, &o, need}; if (!net->run(in.data(), o.e, tok.data(), [](void* a, const float* e) { auto* q = (Ask*)a; q->o->score = q->me->judge(e, &q->o->hot, &q->o->art); return q->o->score > q->need; }, &ask)) return;
     // 칸마다 따로 물어봐서 야한 쪽 칸들이 모인 네모를 찾음 (양끝 10% 는 버림)
-    float v[G * G], m = -1e9f, sum = 0, cx[G] = {}, cy[G] = {}; for (int i = 0; i < G * G; i++) m = std::max(m, v[i] = judge(&tok[(size_t)i * DIM], nullptr)); for (int i = 0; i < G * G; i++) { float k = std::max(0.f, v[i] - m + 6); k *= k; cx[flip ? G - 1 - i % G : i % G] += k; cy[i / G] += k; sum += k; }
+    float v[G * G], m = -1e9f, sum = 0, cx[G] = {}, cy[G] = {}; for (int i = 0; i < G * G; i++) m = std::max(m, v[i] = judge(&tok[(size_t)i * DIM])); for (int i = 0; i < G * G; i++) { float k = std::max(0.f, v[i] - m + 6); k *= k; cx[flip ? G - 1 - i % G : i % G] += k; cy[i / G] += k; sum += k; }
     auto span = [&](const float* c, int& a, int& b) { float t = 0; a = 0; while (a < G - 1 && (t += c[a]) < sum * .1f) a++; t = 0; b = G - 1; while (b > a && (t += c[b]) < sum * .1f) b--; }; int a, b, c, d; span(cx, a, b); span(cy, c, d); o.box[0] = x + a * w_ / G; o.box[2] = (b + 1 - a) * w_ / G; o.box[1] = y + c * h_ / G; o.box[3] = (d + 1 - c) * h_ / G;
 }
 

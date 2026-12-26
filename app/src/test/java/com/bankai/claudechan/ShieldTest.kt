@@ -22,5 +22,5 @@ class ShieldTest {
     }
     @Test fun armsFollow() { val up = Shield.at(1080, 2400, 540f, 300f); val mid = Shield.at(1080, 2400, 540f, 1200f); val low = Shield.at(1080, 2400, 540f, 2200f); assertTrue(up.raise > 20); assertTrue(up.y < mid.y && mid.y < low.y); assertTrue(low.raise < 0); assertEquals(.5f, mid.x, .001f) }
 
-    @Test fun known() { val r = Random(3); val a = FloatArray(512) { r.nextFloat() - .5f }; val b = FloatArray(512) { a[it] + (r.nextFloat() - .5f) * .2f }; val c = FloatArray(512) { r.nextFloat() - .5f }; assertTrue(Known.like(a, b) > Known.SAME); assertTrue(Known.like(a, c) < .3f) }
+    @Test fun known() { val r = Random(3); val a = FloatArray(512) { r.nextFloat() - .5f }; val b = FloatArray(512) { a[it] + (r.nextFloat() - .5f) * .2f }; val c = FloatArray(512) { r.nextFloat() - .5f }; assertTrue(Known.like(a, b) > .9f); assertTrue(Known.like(a, c) < .3f) }
 }

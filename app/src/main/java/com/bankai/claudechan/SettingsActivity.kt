@@ -68,7 +68,7 @@ class SettingsActivity : Activity() {
             nav("대화 기록", "최근 대화 60마디까지 이 폰에만 남아요") { HistorySheet(this).show() }
         }
         group("화면에 띄우기") {
-            toggle("다른 앱 위에 띄우기", "꾹 눌러 옮기고, 톡 누르면 메뉴가 나와요", FloatService.running) { on -> if (!on) FloatService.stop(this) else if (!FloatService.start(this)) { wantFloat = true; build(); overlaySheet(this) } }
+            toggle("다른 앱 위에 띄우기", "꾹 눌러 옮기고, 톡 누르면 메뉴가 나와요. 그때 화면 구석에 나오는 눈동자를 누르면 잠깐 숨어요", FloatService.running) { on -> if (!on) FloatService.stop(this) else if (!FloatService.start(this)) { wantFloat = true; build(); overlaySheet(this) } }
             val at = p.place(false); val sub = text(name(at.size), 14f, C.sub); val r = line("크기", null, sub, null); r.orientation = LinearLayout.VERTICAL
             r.removeAllViews(); r.addView(row { addView(text("크기", 15.5f), lp(0, WRAP, 1f)); addView(sub) }, lp(MATCH, WRAP)); r.addView(text("두 손가락으로 벌리거나 오므려도 돼요. 가로 화면의 자리와 크기는 따로 기억해요.", 13f, C.sub), lp(MATCH, WRAP) { topMargin = dp(3) })
             r.addView(SeekBar(this).apply { max = (FloatService.LARGEST - FloatService.SMALLEST) / 10; progress = (at.size - FloatService.SMALLEST) / 10; progressTintList = ColorStateList.valueOf(C.orange); thumbTintList = ColorStateList.valueOf(C.orange); contentDescription = "크기"; setPadding(dp(10), dp(12), dp(10), dp(8)); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar, v: Int, u: Boolean) { if (u) { val n = FloatService.SMALLEST + v * 10; val q = p.place(false); p.place(false, Prefs.Place(q.x, q.y, n)); sub.text = name(n); changed() } }; override fun onStartTrackingTouch(s: SeekBar) {}; override fun onStopTrackingTouch(s: SeekBar) {} }) }, lp(MATCH, WRAP))
@@ -80,9 +80,9 @@ class SettingsActivity : Activity() {
         group("화면 보기") {
             choice("야한 장면이 나오면", "이 폰 안에서만 판별해요. 화면 그림은 저장하거나 보내지 않아요", listOf("그냥 두기", "얼굴만 붉힘", "가로막기"), p.guard) { setGuard(it) }
             if (p.guard > 0) {
-                val on = FloatService.inst?.watch?.on == true
-                nav(if (on) "화면을 같이 보는 중" else "지금은 눈을 감고 있어요", if (on) "야한 장면이 나오는지 지켜보고 있어요" else "화면을 잠그거나 폰을 껐다 켜면 다시 켜야 해요", if (on) "끄기" else "켜기") { if (on) { FloatService.inst?.closeEyes(false); build() } else openEyes() }
-                choice("눈치", "둔하게는 노골적인 것만, 보통은 수영복이나 속옷 차림까지, 예민하게는 살짝만 야해도 알아채요. 사진과 그림 둘 다 봐요", listOf("둔하게", "보통", "예민하게"), p.sense) { p.sense = it; changed() }
+                val on = FloatService.inst?.watch?.on == true; val hid = on && p.tucked
+                nav(if (hid) "숨어 있어서 안 보는 중" else if (on) "화면을 같이 보는 중" else "지금은 눈을 감고 있어요", if (hid) "구석의 눈동자를 눌러 다시 부르면 이어서 지켜볼게요" else if (on) "야한 장면이 나오는지 지켜보고 있어요" else "화면을 잠그거나 폰을 껐다 켜면 다시 켜야 해요", if (on) "끄기" else "켜기") { if (on) { FloatService.inst?.closeEyes(false); build() } else openEyes() }
+                choice("눈치", "사진은 둔하게면 노골적인 것만, 보통이면 수영복이나 속옷 차림까지, 예민하게면 살짝만 야해도 알아채요. 만화와 애니 그림은 노골적인 것 위주로 봐요", listOf("둔하게", "보통", "예민하게"), p.sense) { p.sense = it; changed() }
                 if (p.guard == 2) nav("가로막기 미리 보기", "질투하는 표정과 부끄러워하는 표정이 번갈아 나와요") { needFloat { FloatService.inst?.previewBlock() } }
                 val known = FloatService.inst?.watch?.known ?: Known(this); if (known.size > 0) nav("오해라고 알려 준 그림들", "그림은 남기지 않고 특징만 숫자로 적어 뒀어요. 비슷한 그림은 막지 않아요", "지우기") { known.clear(); build() }
             }

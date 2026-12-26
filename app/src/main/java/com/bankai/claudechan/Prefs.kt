@@ -18,6 +18,10 @@ class Prefs(c: Context) {
     class Place(val x: Float, val y: Float, val size: Int)
     fun place(land: Boolean) = if (land) Place(sp.getFloat("lx", .93f), sp.getFloat("ly", 1f), sp.getInt("lsize", 200)) else Place(sp.getFloat("fx", .84f), sp.getFloat("fy", .86f), sp.getInt("size", 250))
     fun place(land: Boolean, v: Place) = put { putFloat(if (land) "lx" else "fx", v.x); putFloat(if (land) "ly" else "fy", v.y); putInt(if (land) "lsize" else "size", v.size) }
+    /** 눈동자 단추로 잠깐 숨어 있는 중, 그 단추의 자리(움직일 수 있는 범위에서의 비율. 처음엔 오른쪽 위) */
+    var tucked: Boolean get() = sp.getBoolean("tucked", false); set(v) = put { putBoolean("tucked", v) }
+    fun eye(land: Boolean) = Pair(sp.getFloat(if (land) "elx" else "ex", 1f), sp.getFloat(if (land) "ely" else "ey", 0f))
+    fun eye(land: Boolean, x: Float, y: Float) = put { putFloat(if (land) "elx" else "ex", x); putFloat(if (land) "ely" else "ey", y) }
     var floating: Boolean get() = sp.getBoolean("floating", false); set(v) = put { putBoolean("floating", v) }
 
     /** 먼저 말 걸기 0 안 함, 1 가끔, 2 자주 */

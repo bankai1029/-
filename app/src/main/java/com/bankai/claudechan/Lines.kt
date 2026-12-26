@@ -261,6 +261,12 @@ object Lines {
         Front.Kind.STORE -> Line("새 앱 깔아요? 저보다 귀여운 건 없을걸요.", Mood.SMUG, Act.HAIRPIN)
     }
 
+    /** 눈동자를 눌러서 다시 나왔을 때 */
+    fun found(): Line = pick("found",
+        Line("짠! 저 숨는 거 잘하죠? 발끝도 안 보였죠?", Mood.SMILE, Act.WAVE),
+        Line("찾았다! …아니, 제가 찾아진 건가?", Mood.SHY, Act.COUGH),
+        Line("저 부른 거 맞죠? 숨어서 얼마나 기다렸는데요.", Mood.SMILE, Act.CHEEKS))
+
     // ───────── 화면 보기 ─────────
     fun eyesOn() = Line("이제 화면 같이 볼게요. 이상한 거 나오면 제가 막을 거예요.", Mood.SMUG, Act.SALUTE)
     fun eyesOff() = Line("눈 감았어요. 이제 안 봐요. …실눈도 안 떴어요.", Mood.SMILE, Act.NOD)

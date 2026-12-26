@@ -79,7 +79,18 @@ def body():
     """떠 있는 클로드짱의 발 위치"""
     b = window("클로드짱") or [0, 0, W, H]; return (b[0] + b[2]) / 2, b[3] - .07 * m
 def head(k=None): k = k or m; x, y = body(); return (x - .2 * k, y - 1.8 * k, x + .2 * k, y - 1.35 * k)
-def poke(): x, y = body(); tap(x, y - 1.25 * m); time.sleep(2)
+def poke():
+    """톡 눌러 메뉴를 띄움. 화면이 바뀌는 도중이면 안드로이드가 손길을 흘릴 때가 있어서, 안 나오면 다시"""
+    for _ in range(3):
+        x, y = body(); tap(x, y - 1.25 * m); time.sleep(2)
+        if window("클로드짱 메뉴"): return
+        print("메뉴가 안 떠서 다시 누름", flush=True); time.sleep(2)
+def eye(name=None):
+    """구석의 눈동자 단추를 누름: 클로드짱이 숨거나 다시 나옴"""
+    b = window("클로드짱 눈동자")
+    if b: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(1.3)
+    else: bad.append("눈동자 단추 " + (name or "")); print("눈동자 단추 없음", name, flush=True)
+    return b
 def prefs(**kv):
     """앱을 끄고 설정 파일을 직접 고침"""
     f = f"/data/data/{P}/shared_prefs/claudechan.xml"; sh(f"am force-stop {P}"); x = sh(f"cat {f}")
@@ -220,6 +231,13 @@ fx, fy = body(); during(f"input swipe {int(fx)} {int(fy-.55*m)} {int(W*.30)} {in
 fx, fy = body(); print("옮긴 자리", int(fx), int(fy), "목표", int(W * .30), int(H * .55), flush=True); check(abs(fx - W * .30) < 20 and abs(fy - H * .55) < 20, "끌어 옮긴 자리")
 poke(); shot("float_menu_left"); menu("말 걸기"); shot("float_talk_nokey", 2.5); sh("service call statusbar 1"); shot("notification", 3); sh("service call statusbar 2"); time.sleep(5)
 
+# 눈동자 단추로 잠깐 숨기: 만졌을 때만 구석에 나오고, 누르면 몸이 사라지고, 다시 눌러야만 나옴
+check(window("클로드짱 눈동자") is None, "평소에는 눈동자 단추가 없음"); poke(); i = shot("eye_button"); b = window("클로드짱 눈동자"); check(b and b[2] > W - 3 * D and b[1] < 60 * D, f"만지면 오른쪽 위에 눈동자 단추 {b}"); eye("숨기"); i = shot("eye_hidden")
+check(window("클로드짱") is None and window("클로드짱 메뉴") is None and window("클로드짱 눈동자") is not None, "눈동자를 누르면 숨음"); shot("eye_dim", 3); sh("service call statusbar 1"); shot("eye_notification", 2.5); sh("service call statusbar 2"); time.sleep(1)
+sh(f"am start -n {P}/.MainActivity"); time.sleep(4); check(window("클로드짱 눈동자") is None, "앱 안에서는 눈동자 단추도 비켜 줌"); sh("input keyevent 3"); time.sleep(3); check(window("클로드짱") is None and window("클로드짱 눈동자") is not None, "앱을 나와도 숨은 채로 있음")
+b = window("클로드짱 눈동자"); b and sh(f"input swipe {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2} {W - 60} {int(H * .3)} 500"); time.sleep(1); c = window("클로드짱 눈동자"); check(b and c and c[1] - b[1] > H * .15 and window("클로드짱") is None, f"눈동자 단추를 끌어서 옮김 {b} → {c}")
+c and sh(f"input swipe {(c[0] + c[2]) // 2} {(c[1] + c[3]) // 2} {W - 20} 0 500"); time.sleep(1); eye("나오기"); shot("eye_back", .4); check(window("클로드짱") is not None, "다시 누르면 나옴"); time.sleep(8.5); check(window("클로드짱 눈동자") is None, "눈동자 단추가 저절로 사라짐")
+
 # 두 손가락으로 크기 바꾸기
 b0 = window("클로드짱"); film("pinch", 6, lambda: pinch(fx, fy - .9 * m, fx + 60, fy - 1.0 * m, fx + 330, fy - 1.9 * m)); i = shot("pinch_big", 2.5); b1 = window("클로드짱"); print("크기", b0, "→", b1, flush=True)
 check(b0 and b1 and (b1[3] - b1[1]) > (b0[3] - b0[1]) * 1.25, "두 손가락으로 커짐"); check(window("클로드짱 무대") is None, "큰 무대가 치워짐"); seen(i, "커진 모습", head((b1[3] - b1[1]) / 2.08))
@@ -253,7 +271,7 @@ turn(0); time.sleep(3); sh("input keyevent 3"); seen(shot("portrait_back", 4), "
 mem1 = sh(f"dumpsys meminfo {P}")
 
 # ───────── 화면 보기: 크롬에 띄운 웹 페이지의 그림을 도중에 바꿔치기하면서, 얼마나 빨리 알아채고 막는지 잼 ─────────
-# 야한 그림 대신, 야하지 않은 추상 무늬인데 판별기만 야하다고 착각하는 그림 두 장(tools/abstract.jpg, abstract2.jpg)을 씀
+# 야한 그림 대신, 야하지 않은 추상 무늬인데 판별기만 야하다고 착각하는 그림 세 장(tools/abstract.jpg, abstract2.jpg, 그림 전용 기준만 착각하는 abstract3.jpg)을 씀
 class Web(http.server.BaseHTTPRequestHandler):
     now, moving, top, shown = "plain", 0, 0, {}
     def log_message(self, *a): pass
@@ -262,7 +280,7 @@ class Web(http.server.BaseHTTPRequestHandler):
         if q == "now": b = f"{Web.now} {Web.moving} {Web.top}".encode()
         elif q.startswith("shown"): Web.shown[q[6:]] = time.time(); b = b"ok"
         elif q == "plain.jpg": k = "image/jpeg"; b = open("/tmp/plain.jpg", "rb").read()
-        elif q.startswith("hot"): k = "image/jpeg"; b = open(HERE + ("/abstract2.jpg" if "B" in q else "/abstract.jpg"), "rb").read()
+        elif q.startswith("hot"): k = "image/jpeg"; b = open(HERE + ("/abstract2.jpg" if "B" in q else "/abstract3.jpg" if "C" in q else "/abstract.jpg"), "rb").read()
         else: b = PAGE.encode()
         self.send_response(200); self.send_header("Content-Type", k); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 PAGE = """<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0;font:17px/1.7 sans-serif;color:#333}p,h2{margin:14px 18px}#v{width:100%;aspect-ratio:%s;max-height:80vh;object-fit:cover;display:block}#m{height:90px;margin:0 18px;background:linear-gradient(90deg,#9bd,#fd9,#9bd);background-size:200% 100%}</style>
@@ -285,10 +303,10 @@ def waitlog(word, since, t):
         time.sleep(.03)
     return None
 trial = 0
-def appear(name, before=None, limit=20, other=False):
+def appear(name, before=None, limit=20, other=""):
     """그림을 야한 것(처럼 보이는 무늬)으로 바꾸고, 화면에 나온 때부터 막기 시작할 때까지 걸린 시간"""
     global trial
-    trial += 1; key = f"hot{'B' if other else ''}{trial}"; before and before(); t0 = time.time(); Web.now = key; g = waitlog("가로막기 시작", t0, limit); on = Web.shown.get(key); d = next(((a, l) for a, l in seenlog if a >= t0 and "야한 장면" in l), (0, ""))
+    trial += 1; key = f"hot{other}{trial}"; before and before(); t0 = time.time(); Web.now = key; g = waitlog("가로막기 시작", t0, limit); on = Web.shown.get(key); d = next(((a, l) for a, l in seenlog if a >= t0 and "야한 장면" in l), (0, ""))
     if not g or not on: print(f"반응({name}): 못 막음", "그림은 나옴" if on else "그림도 안 나옴", d[1], flush=True); return None
     print(f"반응({name}): 그림이 나온 뒤 {(d[0] - on) * 1000:.0f}ms 에 알아채고 {(g[0] - on) * 1000:.0f}ms 에 튀어나옴 |", d[1].split("): ")[-1], flush=True); return g[0] - on
 PB = lambda k: (W * .5, H - 64 * D - 24 * D - 57 * D * (2 - k))                                      # 가로막을 때 나오는 단추 셋
@@ -305,11 +323,13 @@ scroll = lambda: (sh("input swipe 50 1100 50 980 200"), sh("input swipe 50 980 5
 def movie(): Web.moving = 1; time.sleep(9)
 T["손댄 직후"] = appear("손댄 직후", scroll); i = shot("block", .9); check(window("클로드짱 무대") is not None, "야한 장면(처럼 보이는 무늬)을 가로막음"); shot("block2", 1.2); Web.now = "plain"; release(0); shot("block_ok", .5); check(window("클로드짱 무대") is None, "가로막기가 풀림")
 web(); time.sleep(6); T["또 봤을 때"] = appear("또 봤을 때"); shot("block_again", 1.0); time.sleep(16.5); t0 = time.time(); shot("block_tired", .5); check(window("클로드짱 무대") is None, "16초 뒤 스스로 비켜섬"); time.sleep(9); check(waitlog("가로막기 시작", t0, .1) is None, "비켜 준 동안 같은 그림은 봐줌")
-T["비켜선 뒤 새 그림"] = appear("비켜선 뒤 새 그림", other=True); shot("block_new", 1.2); Web.now = "plain"; release(0); web(); time.sleep(6)
+T["비켜선 뒤 새 그림"] = appear("비켜선 뒤 새 그림", other="B"); shot("block_new", 1.2); Web.now = "plain"; release(0); web(); time.sleep(6)
 T["가만히 두고"] = appear("가만히 두고 12초 뒤", lambda: time.sleep(12)); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
+t0 = time.time(); T["그림 전용 기준"] = appear("그림 전용 기준", scroll, other="C"); check(waitlog("(그림)", t0, .1) is not None, "만화와 애니용 기준이 알아봄"); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
 # 맨 위에 나온 그림, 그리고 가로 화면 (클로드짱이 그림을 따라가서 막는지는 찍은 화면으로 확인)
 Web.top = 1; time.sleep(1); T["맨 위 그림"] = appear("맨 위 그림", scroll); shot("block_top", 1.6); Web.now = "plain"; release(0); web(); time.sleep(4); rotate(True, "web_land"); time.sleep(4); T["가로 화면"] = appear("가로 화면", lambda: sh("input swipe 700 400 700 380 100")); i = shot("block_land", 1.8); Web.now = "plain"; time.sleep(.8); tap(i.width / 2 - (152 + 9) * D, i.height - (20 + 23) * D); time.sleep(4); check(window("클로드짱 무대") is None, "가로에서도 단추로 비켜섬"); Web.top = 0; web(); time.sleep(3)
 rotate(False, "portrait_again"); time.sleep(4)
+web(); time.sleep(5); poke(); eye("화면 보는 중 숨기"); shot("eye_hidden_web", .5); check(appear("숨어 있는 동안", limit=8) is None and window("클로드짱 무대") is None, "숨어 있는 동안에는 막지 않음"); Web.now = "plain"; time.sleep(2); eye("화면 보는 중 나오기"); time.sleep(7); T["다시 나온 뒤"] = appear("다시 나온 뒤", scroll); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
 T["움직이는 영상"] = appear("9초째 움직이는 화면", movie); Web.moving = 0; time.sleep(1.2); t0 = time.time(); release(2); shot("block_wrong", 1); check(waitlog("가로막기 시작", t0, 26) is None, "오해라고 하면 같은 그림은 다시 안 막음"); Web.now = "plain"; time.sleep(1)
 print("known", sh(f"ls -l /data/data/{P}/files/known.bin").strip(), flush=True); check(all(v is not None and v < 9 for v in T.values()), "매번 막음 " + " ".join(f"{k} {v * 1000:.0f}ms" if v else f"{k} 못 막음" for k, v in T.items()))
 sh(f"rm -f /data/data/{P}/files/known.bin"); print("알림", re.findall(r"foregroundServiceType=\S+|types=\S+", sh(f"dumpsys activity services {P}"))[:4], flush=True); poke(); shot("eyes_open_menu"); menu("눈"); shot("eyes_off", 2.5)

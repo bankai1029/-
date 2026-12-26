@@ -107,11 +107,15 @@ FN(jint, eyePeek)(JNIEnv* env, jobject, jlong h, jobject bmp, jint w, jint hh, j
 }
 // 지금 화면은 다 살폈다고 적어 둠(true) / 처음부터 다시 보게 함(false)
 FN(void, eyeKeep)(JNIEnv*, jobject, jlong h, jboolean on) { on ? Y->scene.keep() : Y->scene.forget(); }
-// 네모 하나를 살핌. 여러 스레드에서 동시에 불러도 됨. o: 야한 정도, 노골적인 정도, 야한 부분의 x, y, 폭, 높이. e: 그림의 뜻(숫자 512개)
+// 네모 하나를 살핌. 여러 스레드에서 동시에 불러도 됨. o: 야한 정도, 노골적인 정도, 야한 부분의 x, y, 폭, 높이, 그림 전용 기준으로 봤으면 1. e: 그림의 뜻(숫자 512개)
 FN(void, eyeLook)(JNIEnv* env, jobject, jlong h, jobject bmp, jint x, jint y, jint w, jint hh, jboolean flip, jfloat need, jfloatArray o, jfloatArray e) {
     Pix q(env, bmp); if (!q.p) return; x = std::max(0, x); y = std::max(0, y); w = std::min(w, (int)q.i.width - x); hh = std::min(hh, (int)q.i.height - y); if (w < 16 || hh < 16) return;
-    Eye::Look l; Y->eye.look(q.p, q.i.stride, x, y, w, hh, flip, need, l); float v[6] = {l.score, l.hot, (float)l.box[0], (float)l.box[1], (float)l.box[2], (float)l.box[3]}; env->SetFloatArrayRegion(o, 0, 6, v); env->SetFloatArrayRegion(e, 0, Eye::DIM, l.e);
+    Eye::Look l; Y->eye.look(q.p, q.i.stride, x, y, w, hh, flip, need, l); float v[7] = {l.score, l.hot, (float)l.box[0], (float)l.box[1], (float)l.box[2], (float)l.box[3], l.art ? 1.f : 0.f}; env->SetFloatArrayRegion(o, 0, 7, v); env->SetFloatArrayRegion(e, 0, Eye::DIM, l.e);
 }
+// 그림 전용 기준을 잠시 후하게(+) 또는 깐깐하게(-)
+FN(void, eyeLean)(JNIEnv*, jobject, jlong h, jfloat v) { Y->eye.lean(v); }
+// 두 그림의 뜻을 견주어 같은 그림인지
+FN(jfloat, eyeSame)(JNIEnv* env, jobject, jlong h, jfloatArray a, jfloatArray b) { float x[Eye::DIM], y[Eye::DIM]; env->GetFloatArrayRegion(a, 0, Eye::DIM, x); env->GetFloatArrayRegion(b, 0, Eye::DIM, y); return Y->eye.same(x, y); }
 
 FN(void, sprite)(JNIEnv* env, jobject, jlong h, jint slot, jobject bmp) {
     if (!bmp) { E->setSprite(slot, 0, 0, nullptr); return; }
