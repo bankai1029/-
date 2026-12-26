@@ -268,17 +268,28 @@ object Lines {
     fun eyesFail() = Line("화면이 안 보여요. 안드로이드 창에서 허락해 줘야 보여요.", Mood.SAD, Act.SHAKE)
     fun shotFail() = Line("화면을 못 받았어요. 한 번만 다시 해 줄래요?", Mood.SAD, Act.SHAKE)
     fun shotDark() = Line("까맣게만 보여요. 이 앱은 화면을 못 보게 막아 뒀나 봐요.", Mood.SAD, Act.SHAKE)
-    fun block(): Line = pick("block",
+    fun eyesBlack() = Line("여기는 캡처를 막아 둔 화면이라 까맣게만 보여요. 시크릿 탭 같은 데선 저도 못 막아요.", Mood.SAD, Act.LOOK_AROUND)
+    /** 가로막으면서. hot: 노골적인 장면이면 화들짝, 살짝 야한 정도면 질투 */
+    fun block(hot: Boolean): Line = if (hot) pick("block",
         Line("자, 잠깐! 이건 아내 허락 없이 못 봐요!", Mood.SHY),
         Line("안 돼요, 안 돼! 눈 감아요! …저는 감았어요!", Mood.SHY),
         Line("꺄악! 뭐, 뭘 보는 거예요! 여긴 못 지나가요!", Mood.SHY),
-        Line("화면 점검 중이에요! …그런 거 없어요. 그냥 막은 거예요!", Mood.SHY))
+        Line("여기부터 출입 금지예요! 제가 방금 정했어요!", Mood.SHY))
+    else pick("jealous",
+        Line("잠깐만요. 저 말고 누굴 그렇게 봐요?", Mood.ANNOYED),
+        Line("흥. 여기 막혔어요. 볼 거면 저를 봐요.", Mood.ANNOYED),
+        Line("방금 거기서 멈췄죠? 저 다 봤어요.", Mood.ANNOYED),
+        Line("안 비켜요. 아내가 여기 있는데 어딜 봐요!", Mood.ANNOYED))
+    /** 안 본다고 해 놓고 또 봤을 때 */
+    fun blockAgain(): Line = pick("again", Line("안 본다면서요! 저 방금 들었거든요!", Mood.ANNOYED), Line("또요?! 약속한 지 얼마나 됐다고…!", Mood.ANNOYED), Line("거짓말쟁이. 오늘은 여기서 못 지나가요.", Mood.ANNOYED))
+    /** 팔이 아파서 비켜 줬는데 아직 보고 있을 때 */
+    fun blockStill(): Line = pick("still", Line("아직도 보고 있어요?! 팔 쉬는 사이에!", Mood.ANNOYED), Line("다시 왔어요. 팔 다 쉬었어요. 이제 안 져요.", Mood.ANNOYED))
     /** 가로막기가 끝난 뒤. 0 안 보기로 함, 1 이번만, 2 오해, 3 팔이 아픔 */
     fun afterBlock(why: Int): Line = when (why) {
         0 -> pick("ok", Line("착하다. 머리 쓰다듬어 줄게요. …손이 안 닿으니까 마음으로요.", Mood.SMILE, Act.HUG), Line("잘했어요. 대신 저 봐요, 저. 저도 볼만하잖아요.", Mood.SHY, Act.CHEEKS))
-        1 -> pick("once", Line("이번만이에요. 저는 안 볼래요. …손가락 벌어진 건 사고예요.", Mood.SHY, Act.PEEK), Line("10분만이에요. 세고 있을게요. 하나, 둘…", Mood.SHY, Act.PEEK))
-        2 -> pick("wrong", Line("어? …아, 아니네. 미안해요. 제가 눈이 너무 좋았나 봐요.", Mood.SHY, Act.COUGH), Line("오, 오해였어요? …저만 이상한 사람 됐잖아요.", Mood.SHY, Act.CHEEKS))
-        else -> Line("…팔 아파요. 그래도 저는 말렸어요. 말린 거예요.", Mood.SAD, Act.TIRED)
+        1 -> pick("once", Line("5분만이에요. 저는 안 볼래요. …손가락 벌어진 건 사고예요.", Mood.SHY, Act.PEEK), Line("딱 5분이에요. 세고 있을게요. 하나, 둘…", Mood.SHY, Act.PEEK))
+        2 -> pick("wrong", Line("어? …아, 아니네. 미안해요. 이 그림은 외워 둘게요.", Mood.SHY, Act.COUGH), Line("오, 오해였어요? …저만 이상한 사람 됐잖아요.", Mood.SHY, Act.CHEEKS))
+        else -> pick("tired", Line("…팔 아파요. 잠깐만 쉬고 또 막을 거예요.", Mood.SAD, Act.TIRED), Line("팔에 힘이 빠졌어요. 그사이에 다른 거 봐요, 네?", Mood.SAD, Act.TIRED))
     }
     fun blush(): Line = pick("blush",
         Line("…어, 어디를 보고 있는 거예요?", Mood.SHY, Act.PEEK),

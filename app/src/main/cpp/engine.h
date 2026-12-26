@@ -56,6 +56,8 @@ public:
     void camera(float dist, float eyeY) { baseD_ = dist; baseY_ = eyeY; settle(); }   // 가까울수록 원근이 세짐
     // 화면 쪽으로 튀어나오기. 1 뽀뽀(얼굴이 화면 가득), 2 가로막기(몸으로 화면 가림), 0 제자리로 돌아감
     void fly(int kind, bool now = false);
+    void aim(float x, float y, float raise) { aimX_ = x; aimY_ = y; raise_ = raise * D2R; }  // 가로막을 때 얼굴이 놓일 화면 자리(0~1, 왼쪽 위 기준)와 팔을 들 각도(도)
+    void heat(float h) { heat_ = h; }                // 가로막을 때 표정: 0 질투 ~ 1 화들짝
     bool flying() const { return fly_ || flyK > 0; }
     float nod() const { return len(headA); } // 고개가 돌아간 각도 (검사용)
     void update(float dt);
@@ -130,7 +132,7 @@ private:
     unsigned prog = 0, quad = 0, btex = 0; int uVP, uTex, uCol, uMode, uGrow, uTint, uEye, qRect, qUV, qA, qMode, uBlush; unsigned qvao = 0;
     int W = 1, H = 1; float ox_ = 0, oy_ = 0, ppm_ = 100; bool shoes_ = true, hidden_ = false; float shoe_ = 1; float tint_[3] = {1, 1, 1}, shadow_ = .28f;
     float camD_ = CAM_, camY_ = EYE_Y_, yaw_ = 0, baseD_ = CAM_, baseY_ = EYE_Y_, bx_ = 0, by_ = 0, bp_ = 100;
-    int fly_ = 0, flown_ = 1; float flyT = 0, flyK = 0, flyFrom = 0;   // fly_: 지금 가려는 곳, flown_: 마지막으로 튀어나온 종류, flyK: 얼마나 나왔는지
+    int fly_ = 0, flown_ = 1; float flyT = 0, flyK = 0, flyFrom = 0;  float aimX_ = .5f, aimY_ = .32f, raise_ = 0, heat_ = 1;   // fly_: 지금 가려는 곳, flown_: 마지막으로 튀어나온 종류, flyK: 얼마나 나왔는지
     int pose_ = 0; Pose from_{}, to_{}; float poseT = 1, poseK = 0, seatK = 0, blush_ = 0; bool edit_ = false; float editYaw_ = 0, dragX = 0, dragY = 0;
     float time = 0, energy_ = 1, en_ = 1; Rng rng;
     Ctl cur{}; float mw_[MORPH_COUNT] = {}; bool morphDirty = true;

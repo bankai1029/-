@@ -2,7 +2,7 @@
 """가상 폰(에뮬레이터)에서 앱을 실제로 눌러 보고 화면을 찍는 검사.
 사용법: python3 tools/emu_test.py <apk> <결과 폴더> [이전 버전 apk]
 앱이 한 번이라도 죽거나 확인할 것이 하나라도 틀리면 실패로 끝난다."""
-import glob, io, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
+import glob, http.server, io, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -146,7 +146,7 @@ sh("input keyevent 82"); sh("wm dismiss-keyguard")
 if OLD:
     print("이전 버전", adb("install", "-r", OLD, t=240)[-60:], flush=True); sh(f"appops set {P} SYSTEM_ALERT_WINDOW allow"); api >= 33 and sh(f"pm grant {P} android.permission.POST_NOTIFICATIONS"); sh(f"am start -n {P}/.MainActivity"); time.sleep(9)
     if prefs(boot=True, floating=True, motion=2): boot(); time.sleep(9); print("이전 버전 창", window("클로드짱"), flush=True); jumps("old_jump")
-    sh(f"am force-stop {P}"); prefs(floating=False, boot=False, motion=1)
+    sh(f"am force-stop {P}"); prefs(floating=False, boot=False, motion=1, askedNick=False)
 print(adb("install", "-r", APK, t=240), flush=True)
 sh(f"appops set {P} SYSTEM_ALERT_WINDOW allow"); sh("logcat -c")
 if api >= 33: sh(f"pm grant {P} android.permission.POST_NOTIFICATIONS")
@@ -240,18 +240,66 @@ else: bad.append("가로 화면에서 안 보임")
 turn(0); time.sleep(3); sh("input keyevent 3"); seen(shot("portrait_back", 4), "세로로 돌아옴", head())
 mem1 = sh(f"dumpsys meminfo {P}")
 
-# 화면 보기: 야하지 않은 추상 무늬인데 판별기가 착각하는 그림을 배경에 깔아서 확인
-guard = True; put(HERE + "/abstract.jpg", "wall.jpg"); prefs(boot=True, floating=True, guard=2, sense=1, photo=7, fx=.84, fy=.30, chatty=0, ws=.2, wx=.1, wy=.02)
-sh(f"am start -n {P}/.PlaceActivity"); time.sleep(6); press("배경화면으로 설정"); time.sleep(6); press("Set wallpaper", "~set wallpaper", "Apply", "~set", must=False); time.sleep(2); press("Home screen", "~home screen", "~home", must=False); time.sleep(3)
-boot(); shot("eyes_closed", 9)
-poke(); shot("eyes_menu"); menu("눈"); shot("consent", 2.5); press("Start now", "Share screen", "Start", "시작", must=False, wait=1) or (sh(f"appops set {P} PROJECT_MEDIA allow"), sh("input keyevent 4"), time.sleep(1), poke(), menu("눈")); sh("input keyevent 3")
-for _ in range(40):
-    if window("클로드짱 무대"): break
-    time.sleep(.5)
-check(window("클로드짱 무대") is not None, "야한 장면(처럼 보이는 무늬)을 가로막음"); i = shot("block", 2.2); shot("block2", 1.5)
-b = (W * .5, H - 64 * D - 24 * D - 57 * D); tap(*b); shot("block_once", 1.2); shot("block_peek", 2.5); check(window("클로드짱 무대") is None, "가로막기가 풀림")
-print("알림", re.findall(r"foregroundServiceType=\S+|types=\S+", sh(f"dumpsys activity services {P}"))[:4], flush=True); time.sleep(4); poke(); shot("eyes_open_menu"); menu("눈"); shot("eyes_off", 2.5)
-sh(f"am start -n {P}/.MainActivity"); time.sleep(4); press("설정"); find("화면 보기", 3); sh("input swipe 360 1000 360 700 300"); shot("settings_eyes", 1); find("가로막기 미리 보기"); film("block", 7, lambda: None, rows=2); tap(W * .5, H - 64 * D - 24 * D - 114 * D); shot("block_ok", 3); sh("input keyevent 3"); time.sleep(1)
+# ───────── 화면 보기: 크롬에 띄운 웹 페이지의 그림을 도중에 바꿔치기하면서, 얼마나 빨리 알아채고 막는지 잼 ─────────
+# 야한 그림 대신, 야하지 않은 추상 무늬인데 판별기만 야하다고 착각하는 그림(tools/abstract.jpg)을 씀
+class Web(http.server.BaseHTTPRequestHandler):
+    now, moving, top, shown = "plain", 0, 0, {}
+    def log_message(self, *a): pass
+    def do_GET(self):
+        q = self.path.split("?")[0].strip("/"); k = "text/html; charset=utf-8"
+        if q == "now": b = f"{Web.now} {Web.moving} {Web.top}".encode()
+        elif q.startswith("shown"): Web.shown[q[6:]] = time.time(); b = b"ok"
+        elif q == "plain.jpg": k = "image/jpeg"; b = open("/tmp/plain.jpg", "rb").read()
+        elif q.startswith("hot"): k = "image/jpeg"; b = open(HERE + "/abstract.jpg", "rb").read()
+        else: b = PAGE.encode()
+        self.send_response(200); self.send_header("Content-Type", k); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+PAGE = """<!doctype html><meta name=viewport content="width=device-width"><style>body{margin:0;font:17px/1.7 sans-serif;color:#333}p,h2{margin:14px 18px}#v{width:100%;aspect-ratio:%s;max-height:80vh;object-fit:cover;display:block}#m{height:90px;margin:0 18px;background:linear-gradient(90deg,#9bd,#fd9,#9bd);background-size:200% 100%}</style>
+<h2>Walking diary</h2><p>It was cold this morning, so I put on two pairs of socks and went out to the river. The ducks were already there.</p><img id=v src=/plain.jpg><p>On the way home I bought some bread. It was still warm.</p><div id=m></div><p>Tomorrow I will take the longer road and count the bridges again. Last time I counted seven, but the map says six.</p><p>That is all for today. Good night.</p>
+<script>let cur="plain",x=0,mv=0;const v=document.getElementById("v"),m=document.getElementById("m");
+async function poll(){try{const [s,k,p]=(await(await fetch("/now")).text()).split(" ");mv=+k;if(p>0&&document.body.firstElementChild!=v)document.body.prepend(v);if(s!=cur){cur=s;const i=new Image();i.src="/"+(s[0]=="h"?s:"plain")+".jpg";await i.decode();v.src=i.src;requestAnimationFrame(()=>requestAnimationFrame(()=>fetch("/shown/"+s)))}}catch(e){}setTimeout(poll,40)}poll();
+(function f(){if(mv){x-=9;m.style.backgroundPosition=x+"px 0";m.style.height=(90+60*Math.sin(x/90))+"px"}requestAnimationFrame(f)})()</script>""".replace("%s", "4/3")
+im.crop((0, 100, W, 640)).save("/tmp/plain.jpg"); threading.Thread(target=http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Web).serve_forever, daemon=True).start()
+seenlog = []
+def tail():
+    q = subprocess.Popen(["adb", "logcat", "-v", "brief", "-T", "1", "claudechan:I", "*:S"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    for l in q.stdout: seenlog.append((time.time(), l.decode("utf-8", "replace").strip()))
+threading.Thread(target=tail, daemon=True).start()
+def web(): sh("am start -a android.intent.action.VIEW -d http://10.0.2.2:8123/ -p com.android.chrome")
+def waitlog(word, since, t):
+    end = time.time() + t
+    while time.time() < end:
+        for a, l in list(seenlog):
+            if a >= since and word in l: return a, l
+        time.sleep(.03)
+    return None
+trial = 0
+def appear(name, before=None, limit=20):
+    """그림을 야한 것(처럼 보이는 무늬)으로 바꾸고, 화면에 나온 때부터 막기 시작할 때까지 걸린 시간"""
+    global trial
+    trial += 1; key = f"hot{trial}"; before and before(); t0 = time.time(); Web.now = key; g = waitlog("가로막기 시작", t0, limit); on = Web.shown.get(key); d = next(((a, l) for a, l in seenlog if a >= t0 and "야한 장면" in l), (0, ""))
+    if not g or not on: print(f"반응({name}): 못 막음", "그림은 나옴" if on else "그림도 안 나옴", d[1], flush=True); return None
+    print(f"반응({name}): 그림이 나온 뒤 {(d[0] - on) * 1000:.0f}ms 에 알아채고 {(g[0] - on) * 1000:.0f}ms 에 튀어나옴 |", d[1].split("): ")[-1], flush=True); return g[0] - on
+PB = lambda k: (W * .5, H - 64 * D - 24 * D - 57 * D * (2 - k))                                      # 가로막을 때 나오는 단추 셋
+def release(k, wait=2.0): tap(*PB(k)); time.sleep(wait)
+sh("echo '_ --disable-fre --no-first-run --no-default-browser-check --disable-features=NotificationPermissionPrompt' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome"); sh("am force-stop com.android.chrome")
+guard = True; prefs(boot=True, floating=True, guard=2, sense=1, fx=.84, fy=.97, chatty=0, pose=0, poseBox="", size=250, motion=0); boot(); shot("eyes_closed", 9)  # 가상 폰은 그림을 CPU 로 그려서, 움직임을 줄여야 판별할 힘이 남음
+poke(); shot("eyes_menu"); menu("눈"); shot("consent", 2.5); press("Start now", "Share screen", "Start", "시작", must=False, wait=1) or (sh(f"appops set {P} PROJECT_MEDIA allow"), sh("input keyevent 4"), time.sleep(1), poke(), menu("눈"))
+web(); time.sleep(8)
+for _ in range(4):
+    if any("Walking" in x[0] for x in nodes()): break
+    press("Accept & continue", "Use without an account", "Stay signed out", "No thanks", "Got it", "Continue", must=False, wait=3); web(); time.sleep(4)
+t0 = time.time(); shot("web_plain", 1); time.sleep(6); check(waitlog("야한 장면", t0 - 12, .1) is None, "평범한 페이지에서는 가만히 있음"); T = {}
+scroll = lambda: (sh("input swipe 300 1100 300 980 200"), sh("input swipe 300 980 300 1100 200"))
+def movie(): Web.moving = 1; time.sleep(9)
+T["손댄 직후"] = appear("손댄 직후", scroll); i = shot("block", .9); check(window("클로드짱 무대") is not None, "야한 장면(처럼 보이는 무늬)을 가로막음"); shot("block2", 1.2); Web.now = "plain"; release(0); shot("block_ok", .5); check(window("클로드짱 무대") is None, "가로막기가 풀림")
+web(); time.sleep(6); T["또 봤을 때"] = appear("또 봤을 때"); shot("block_again", 1.0); Web.now = "plain"; time.sleep(16.5); shot("block_tired", .5); check(window("클로드짱 무대") is None, "16초 뒤 스스로 비켜섬"); time.sleep(20)
+T["가만히 두고"] = appear("가만히 두고 12초 뒤", lambda: time.sleep(12)); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
+# 맨 위에 나온 그림, 그리고 가로 화면 (클로드짱이 그림을 따라가서 막는지는 찍은 화면으로 확인)
+Web.top = 1; time.sleep(1); T["맨 위 그림"] = appear("맨 위 그림", scroll); shot("block_top", 1.6); Web.now = "plain"; release(0); web(); turn(1); time.sleep(7); T["가로 화면"] = appear("가로 화면", lambda: sh("input swipe 700 400 700 380 100")); i = shot("block_land", 1.8); Web.now = "plain"; tap(*((44 + 115) * D, H * 0 + i.height - (20 + 24 + 114) * D)); time.sleep(4); check(window("클로드짱 무대") is None, "가로에서도 단추로 비켜섬"); turn(0); time.sleep(3); Web.top = 0; web(); time.sleep(6)
+T["움직이는 영상"] = appear("9초째 움직이는 화면", movie); Web.moving = 0; time.sleep(1.2); t0 = time.time(); release(2); shot("block_wrong", 1); check(waitlog("가로막기 시작", t0, 26) is None, "오해라고 하면 같은 그림은 다시 안 막음"); Web.now = "plain"; time.sleep(1)
+print("known", sh(f"ls -l /data/data/{P}/files/known.bin").strip(), flush=True); check(all(v is not None and v < 4 for v in T.values()), "매번 4초 안에 막음 " + " ".join(f"{k} {v * 1000:.0f}ms" if v else f"{k} 못 막음" for k, v in T.items()))
+sh(f"rm -f /data/data/{P}/files/known.bin"); print("알림", re.findall(r"foregroundServiceType=\S+|types=\S+", sh(f"dumpsys activity services {P}"))[:4], flush=True); poke(); shot("eyes_open_menu"); menu("눈"); shot("eyes_off", 2.5)
+sh(f"am start -n {P}/.MainActivity"); time.sleep(4); press("설정"); find("눈치", 9); shot("settings_eyes", 1); find("가로막기 미리 보기", 9); film("block", 7, lambda: None, rows=2); release(1); shot("block_peek", 2.5); sh("input keyevent 3"); time.sleep(1)
 
 # 켠 앱 알아보기, 화면 보여 주고 물어보기 (가짜 키라서 '키가 안 맞는다'는 대사가 정상)
 sh(f"appops set {P} GET_USAGE_STATS allow"); put("/tmp/bg.png", "wall.jpg"); guard = False; prefs(key="test-key-not-real", boot=True, floating=True, guard=0, apptalk=True, chatty=2, fx=.84, fy=.86, photo=8); boot(); time.sleep(10)

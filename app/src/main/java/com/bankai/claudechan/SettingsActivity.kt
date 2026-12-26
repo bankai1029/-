@@ -82,8 +82,9 @@ class SettingsActivity : Activity() {
             if (p.guard > 0) {
                 val on = FloatService.inst?.watch?.on == true
                 nav(if (on) "화면을 같이 보는 중" else "지금은 눈을 감고 있어요", if (on) "야한 장면이 나오는지 지켜보고 있어요" else "화면을 잠그거나 폰을 껐다 켜면 다시 켜야 해요", if (on) "끄기" else "켜기") { if (on) { FloatService.inst?.closeEyes(false); build() } else openEyes() }
-                choice("눈치", "예민할수록 수영복 같은 것에도 반응해요", listOf("둔하게", "보통", "예민하게"), p.sense) { p.sense = it; changed() }
-                if (p.guard == 2) nav("가로막기 미리 보기", "야한 장면 없이 한 번 해 봐요") { needFloat { FloatService.inst?.previewBlock() } }
+                choice("눈치", "둔하게는 노골적인 것만, 보통은 수영복이나 속옷 차림까지, 예민하게는 살짝만 야해도 알아채요. 사진과 그림 둘 다 봐요", listOf("둔하게", "보통", "예민하게"), p.sense) { p.sense = it; changed() }
+                if (p.guard == 2) nav("가로막기 미리 보기", "질투하는 표정과 부끄러워하는 표정이 번갈아 나와요") { needFloat { FloatService.inst?.previewBlock() } }
+                val known = FloatService.inst?.watch?.known ?: Known(this); if (known.size > 0) nav("오해라고 알려 준 그림들", "그림은 남기지 않고 특징만 숫자로 적어 뒀어요. 비슷한 그림은 막지 않아요", "지우기") { known.clear(); build() }
             }
             toggle("켠 앱을 알아보고 한마디", "앱 이름만 이 폰 안에서 읽어요. 은행처럼 모르는 앱에서는 조용히 있어요", p.apptalk && Front.allowed(this)) { on -> if (!on) p.apptalk = false else if (Front.allowed(this)) p.apptalk = true else { wantUsage = true; usageSheet(); build() } }
             line("화면 보여 주고 물어보기", "클로드짱을 톡 누르고 ‘화면 묻기’를 누르면, 그때 한 장만 찍어서 Gemini에게 물어봐요.", null, null)
@@ -105,7 +106,7 @@ class SettingsActivity : Activity() {
         }
         group("알아 두기") {
             line("비공식 팬 앱", "Anthropic이 만든 앱이 아니며, 대화는 구글 Gemini가 만들어요. 답이 틀릴 수 있으니 중요한 건 꼭 확인해 주세요.", null, null)
-            line("도움받은 것들", "날씨 Open-Meteo.com (CC BY 4.0)\n아이콘 Phosphor Icons (MIT)\n발 모양 참고 MakeHuman (CC0)\n그림 읽기 stb_image (퍼블릭 도메인)\n야한 장면 판별 NSFWJS (MIT)", null) { Sheet(this, "도움받은 것들", assets.open("licenses.txt").bufferedReader().use { it.readText() }).button("닫기", true) {}.show() }
+            line("도움받은 것들", "날씨 Open-Meteo.com (CC BY 4.0)\n아이콘 Phosphor Icons (MIT)\n발 모양 참고 MakeHuman (CC0)\n그림 읽기 stb_image (퍼블릭 도메인)\n야한 장면 판별 PE-Core-Tiny (Apache 2.0)", null) { Sheet(this, "도움받은 것들", assets.open("licenses.txt").bufferedReader().use { it.readText() }).button("닫기", true) {}.show() }
         }
         list.addView(text("클로드짱 ${packageManager.getPackageInfo(packageName, 0).versionName}", 12.5f, C.sub).apply { gravity = Gravity.CENTER }, lp(MATCH, WRAP) { topMargin = dp(22) }); scroll.post { scroll.scrollTo(0, y) }
     }
@@ -121,7 +122,7 @@ class SettingsActivity : Activity() {
         if (k == 0) { p.guard = 0; changed(); if (FloatService.inst?.watch?.on == true) FloatService.inst?.closeEyes(false); build(); return }
         if (FloatService.inst?.watch?.on == true) { p.guard = k; changed(); build(); return }
         val old = p.guard; var yes = false
-        Sheet(this, "화면을 같이 볼게요", "야한 장면이 나오는지 클로드짱이 옆에서 지켜봐요.\n\n· 판별은 이 폰 안에서만 해요. 화면 그림은 저장하지도, 보내지도 않아요.\n· 다음에 나오는 안드로이드의 화면 공유 창에서 허락해 주세요. 보는 동안 위쪽에 공유 표시가 떠 있고, 안드로이드 15부터는 알림 내용이 가려질 수 있어요.\n· 화면을 잠그면 꺼질 수 있어요. 그땐 클로드짱을 눌러 다시 켜면 돼요.\n· 가끔 아무것도 아닌 걸 야하다고 착각할 수도 있어요.")
+        Sheet(this, "화면을 같이 볼게요", "야한 장면이 나오는지 클로드짱이 옆에서 지켜봐요.\n\n· 판별은 이 폰 안에서만 해요. 화면 그림은 저장하지도, 보내지도 않아요.\n· 다음에 나오는 안드로이드의 화면 공유 창에서 허락해 주세요. 보는 동안 위쪽에 공유 표시가 떠 있고, 안드로이드 15부터는 알림 내용이 가려질 수 있어요.\n· 화면을 잠그면 꺼질 수 있어요. 그땐 클로드짱을 눌러 다시 켜면 돼요.\n· 시크릿 탭처럼 캡처를 막은 화면은 까맣게만 보여서 못 막아요.\n· 가끔 아무것도 아닌 걸 야하다고 착각할 수 있어요. 그땐 ‘야한 거 아니야’를 누르면 그 그림은 기억해 둬요.")
             .button("켜기", true) { yes = true; p.guard = k; changed(); build(); openEyes() }.button("나중에", false) {}.apply { setOnDismissListener { if (!yes) { p.guard = old; build() } } }.show()
     }
     private fun usageSheet() = Sheet(this, "‘사용 정보 접근’을 켜 주세요", "지금 앞에 떠 있는 앱이 무엇인지 이름만 알아보는 데 써요. 이 폰 안에서만 읽고 어디에도 보내지 않아요.\n\n다음 화면에서 클로드짱을 찾아 스위치를 켜고 돌아와 주세요.\n\n스위치가 회색이면 ‘앱 정보 열기’ → 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 먼저 눌러 주세요.")

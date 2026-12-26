@@ -1,6 +1,9 @@
 #include <android/asset_manager_jni.h>
 #include <android/bitmap.h>
 #include <jni.h>
+#include <sched.h>
+#include <algorithm>
+#include <cstdio>
 #include "engine.h"
 #include "eye.h"
 
@@ -47,6 +50,8 @@ FN(void, cmd)(JNIEnv*, jobject, jlong h, jint op, jfloat a, jfloat b, jfloat c) 
     case 15: e->pose((int)a, b > 0); break;
     case 16: e->edit(a > 0, b); break;
     case 17: e->fly((int)a, b > 0); break;
+    case 18: e->aim(a, b, c); break;
+    case 19: e->heat(a); break;
     }
 }
 FN(void, speak)(JNIEnv* env, jobject, jlong h, jstring s, jfloat unit) { const char* c = env->GetStringUTFChars(s, nullptr); E->speak(c, unit); env->ReleaseStringUTFChars(s, c); }
@@ -66,23 +71,47 @@ FN(void, handles)(JNIEnv* env, jobject, jlong h, jfloatArray o) { float v[HANDLE
 FN(void, drag)(JNIEnv*, jobject, jlong h, jint i, jfloat x, jfloat y, jboolean first) { E->drag(i, x, y, first); }
 
 // ───────── 화면 판별 ─────────
+struct Eyes { Eye eye; Scene scene; };
+#define Y ((Eyes*)h)
+struct Pix { // 그림을 잠갔다가, 벗어나면 저절로 풂
+    JNIEnv* env; jobject b; AndroidBitmapInfo i{}; uint8_t* p = nullptr;
+    Pix(JNIEnv* e, jobject o) : env(e), b(o) { void* q = nullptr; if (!AndroidBitmap_getInfo(e, o, &i) && i.format == ANDROID_BITMAP_FORMAT_RGBA_8888 && !AndroidBitmap_lockPixels(e, o, &q)) p = (uint8_t*)q; }
+    ~Pix() { if (p) AndroidBitmap_unlockPixels(env, b); }
+};
 FN(jlong, eyeOpen)(JNIEnv* env, jobject, jobject am) {
     AAsset* s = AAssetManager_open(AAssetManager_fromJava(env, am), "eye.dat", AASSET_MODE_BUFFER); if (!s) return 0; std::vector<uint8_t> d(AAsset_getLength(s)); int n = AAsset_read(s, d.data(), d.size()); AAsset_close(s);
-    auto* e = new Eye; if (n != (int)d.size() || !e->load(d)) { delete e; return 0; } return (jlong)e;
+    auto* e = new Eyes; if (n != (int)d.size() || !e->eye.load(d)) { delete e; return 0; } return (jlong)e;
 }
-FN(void, eyeClose)(JNIEnv*, jobject, jlong h) { delete (Eye*)h; }
-// 그림에서 (x,y,w,h) 부분을 판별. 살색이 거의 없으면 신경망을 돌리지 않고 out[5] 에 살색 비율만 적는다
-FN(void, eyeLook)(JNIEnv* env, jobject, jlong h, jobject bmp, jint x, jint y, jint w, jint hh, jfloat need, jfloatArray o) {
-    float v[6] = {0, 0, 1, 0, 0, 0}; AndroidBitmapInfo i; void* p; if (AndroidBitmap_getInfo(env, bmp, &i) || i.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || AndroidBitmap_lockPixels(env, bmp, &p)) return;
-    x = std::max(0, x); y = std::max(0, y); w = std::min(w, (int)i.width - x); hh = std::min(hh, (int)i.height - y);
-    if (w > 16 && hh > 16) { v[5] = Eye::skin((uint8_t*)p, i.stride, x, y, w, hh); if (v[5] >= need) ((Eye*)h)->look((uint8_t*)p, i.stride, x, y, w, hh, v); } AndroidBitmap_unlockPixels(env, bmp); env->SetFloatArrayRegion(o, 0, 6, v);
+FN(void, eyeClose)(JNIEnv*, jobject, jlong h) { delete Y; }
+
+// 배터리용 느린 코어를 뺀 빠른 코어들. 새로 일을 맡은 스레드는 느린 코어에서 시작하기 쉬워서, 판별하는 스레드는 빠른 코어에만 있게 함
+static int fastCores(cpu_set_t& set) {
+    int v[16], m = 0, top = 0, n = 0; bool cap = true; CPU_ZERO(&set);
+    for (; m < 16; m++) { char f[96]; snprintf(f, sizeof f, "/sys/devices/system/cpu/cpu%d/cpu_capacity", m); FILE* q = cap ? fopen(f, "r") : nullptr; if (!q && (m == 0 || !cap)) { cap = false; snprintf(f, sizeof f, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", m); q = fopen(f, "r"); } if (!q) break; v[m] = 0; if (fscanf(q, "%d", &v[m]) != 1) v[m] = 0; fclose(q); top = std::max(top, v[m]); }
+    for (int k = 0; k < m; k++) if (v[k] >= top * (cap ? .5f : .8f)) { CPU_SET(k, &set); n++; } return n;
 }
-// 살색이 몰려 있는 네모를 찾음 (화면 한쪽에 작게 나오는 영상이나 사진용)
-FN(jboolean, eyeFocus)(JNIEnv* env, jobject, jobject bmp, jint w, jint hh, jintArray o) {
-    AndroidBitmapInfo i; void* p; if (AndroidBitmap_getInfo(env, bmp, &i) || i.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || AndroidBitmap_lockPixels(env, bmp, &p)) return false;
-    int b[4]; bool ok = Eye::focus((uint8_t*)p, i.stride, std::min(w, (int)i.width), std::min(hh, (int)i.height), b); AndroidBitmap_unlockPixels(env, bmp); if (ok) env->SetIntArrayRegion(o, 0, 4, b); return ok;
+FN(jint, eyeCores)(JNIEnv*, jobject) { cpu_set_t s; return fastCores(s); }
+FN(void, eyePin)(JNIEnv*, jobject) { cpu_set_t s; if (fastCores(s) > 1) sched_setaffinity(0, sizeof s, &s); }
+
+// 클로드짱을 지우고, 마지막으로 다 살핀 뒤에 바뀐 곳들만 골라 줌. o: 바뀐 정도, 까만 정도, 바로 앞 화면과 다른 정도(천분율), 그다음부터 네모들(x, y, 폭, 높이). 네모 수를 돌려줌
+FN(jint, eyePlan)(JNIEnv* env, jobject, jlong h, jobject bmp, jint w, jint hh, jint x0, jint y0, jint x1, jint y1, jintArray o) {
+    Pix q(env, bmp); if (!q.p) return 0; int W = std::min(w, (int)q.i.width), H = std::min(hh, (int)q.i.height), v[3 + 96] = {}, n = 0; if (x1 > x0 && y1 > y0) Eye::hide(q.p, q.i.stride, W, H, x0, y0, x1, y1);
+    float m = Y->scene.see(q.p, q.i.stride, W, H); v[0] = m * 1000; v[1] = Y->scene.dark() * 1000; v[2] = Y->scene.jump * 1000;
+    if (m > .004f) { int b[96], k = Eye::plan(q.p, q.i.stride, W, H, b, 24); float c[24]; for (int i = 0; i < k; i++) c[i] = Y->scene.moved(b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]);
+        for (float t : {.5f, .15f, .02f}) for (int i = 0; i < k; i++) if (c[i] > t) { c[i] = 0; memcpy(v + 3 + n++ * 4, b + i * 4, 16); } } // 많이 바뀐 곳부터
+    env->SetIntArrayRegion(o, 0, 3 + n * 4, v); return n;
 }
-FN(void, eyeHide)(JNIEnv* env, jobject, jobject bmp, jint x0, jint y0, jint x1, jint y1) { AndroidBitmapInfo i; void* p; if (AndroidBitmap_getInfo(env, bmp, &i) || i.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || AndroidBitmap_lockPixels(env, bmp, &p)) return; Eye::hide((uint8_t*)p, i.stride, i.width, i.height, x0, y0, x1, y1); AndroidBitmap_unlockPixels(env, bmp); }
+// 살피는 도중에 새 화면이 왔을 때, 얼마나 달라졌는지(천분율)
+FN(jint, eyePeek)(JNIEnv* env, jobject, jlong h, jobject bmp, jint w, jint hh, jint x0, jint y0, jint x1, jint y1) {
+    Pix q(env, bmp); if (!q.p) return 0; int W = std::min(w, (int)q.i.width), H = std::min(hh, (int)q.i.height); if (x1 > x0 && y1 > y0) Eye::hide(q.p, q.i.stride, W, H, x0, y0, x1, y1); return Y->scene.peek(q.p, q.i.stride, W, H) * 1000;
+}
+// 지금 화면은 다 살폈다고 적어 둠(true) / 처음부터 다시 보게 함(false)
+FN(void, eyeKeep)(JNIEnv*, jobject, jlong h, jboolean on) { on ? Y->scene.keep() : Y->scene.forget(); }
+// 네모 하나를 살핌. 여러 스레드에서 동시에 불러도 됨. o: 야한 정도, 노골적인 정도, 야한 부분의 x, y, 폭, 높이. e: 그림의 뜻(숫자 512개)
+FN(void, eyeLook)(JNIEnv* env, jobject, jlong h, jobject bmp, jint x, jint y, jint w, jint hh, jboolean flip, jfloat need, jfloatArray o, jfloatArray e) {
+    Pix q(env, bmp); if (!q.p) return; x = std::max(0, x); y = std::max(0, y); w = std::min(w, (int)q.i.width - x); hh = std::min(hh, (int)q.i.height - y); if (w < 16 || hh < 16) return;
+    Eye::Look l; Y->eye.look(q.p, q.i.stride, x, y, w, hh, flip, need, l); float v[6] = {l.score, l.hot, (float)l.box[0], (float)l.box[1], (float)l.box[2], (float)l.box[3]}; env->SetFloatArrayRegion(o, 0, 6, v); env->SetFloatArrayRegion(e, 0, Eye::DIM, l.e);
+}
 
 FN(void, sprite)(JNIEnv* env, jobject, jlong h, jint slot, jobject bmp) {
     if (!bmp) { E->setSprite(slot, 0, 0, nullptr); return; }

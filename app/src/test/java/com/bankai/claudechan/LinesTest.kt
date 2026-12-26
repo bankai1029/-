@@ -17,7 +17,7 @@ class LinesTest {
         for (b in listOf(5, 15, 40, 60, 90, 100)) for (c in listOf(true, false)) o += all { Lines.battery(st(10, 0, b, c)) }
         for (k in Front.Kind.values()) o += all { Lines.app(k, true) }
         for (i in 0..3) o += all { Lines.afterBlock(i) }
-        for (f in listOf<() -> Line>({ Lines.pat(true) }, { Lines.pat(false) }, Lines::grab, Lines::drop, Lines::block, Lines::blush, Lines::openClaude, Lines::kissed, Lines::noClaude, Lines::shoesOff, Lines::shoesOn, Lines::hello, Lines::askNick, Lines::posed, Lines::floatOn, Lines::wake, Lines::noKey, Lines::gotKey, Lines::eyesOn, Lines::eyesOff, Lines::eyesOffer, Lines::eyesFail, Lines::shotFail, Lines::shotDark, Lines::full,
+        for (f in listOf<() -> Line>({ Lines.pat(true) }, { Lines.pat(false) }, Lines::grab, Lines::drop, { Lines.block(true) }, { Lines.block(false) }, Lines::blockAgain, Lines::blockStill, Lines::eyesBlack, Lines::blush, Lines::openClaude, Lines::kissed, Lines::noClaude, Lines::shoesOff, Lines::shoesOn, Lines::hello, Lines::askNick, Lines::posed, Lines::floatOn, Lines::wake, Lines::noKey, Lines::gotKey, Lines::eyesOn, Lines::eyesOff, Lines::eyesOffer, Lines::eyesFail, Lines::shotFail, Lines::shotDark, Lines::full,
             { Lines.resized(true) }, { Lines.resized(false) }, { Lines.plugged(40) }, { Lines.unplugged(40) }, { Lines.low(8) }, { Lines.low(18) }, { Lines.hot(44f) }, { Lines.openApp("시계") }, { Lines.gotNick("반카이") }, { Lines.error(TalkError(429, "")) }, { Lines.error(java.io.IOException()) })) o += all(f)
         return o
     }

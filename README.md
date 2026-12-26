@@ -21,7 +21,7 @@
 | 포즈 | 13가지 중에 고르거나, 손·발·고개를 직접 끌어서 만듦 |
 | Claude 열기 | 화면까지 튀어나와 뽀뽀하고 열어 줌 (끌 수 있음) |
 | 화면 묻기 | 누르면 지금 화면 한 장을 Gemini에 보여 주고 물어봄 |
-| 야한 장면 막기 | 얼굴이 빨개지거나, 커튼을 치고 몸으로 가로막음 (처음엔 꺼져 있음) |
+| 야한 장면 막기 | 사진이든 그림이든 알아채면 그 앞으로 뛰어들어 양팔을 쭉 뻗고 가로막음. 얼굴만 붉히게 할 수도 있음 (처음엔 꺼져 있음) |
 | 켠 앱에 한마디 | 어떤 앱을 켰는지 이름만 보고 한마디 함 (처음엔 꺼져 있음) |
 | 움직이는 배경화면 | 고른 사진 위에 서 있음. 자리와 크기를 끌어서 정함 |
 | 대화 | 머리 옆 말풍선. Gemini 무료 키를 설정에 넣으면 됨 ([키 받기](https://aistudio.google.com/apikey)) |
@@ -33,7 +33,7 @@
 - 대화할 때 쓴 글, 그리고 '화면 묻기'를 눌러 물어볼 때의 화면 한 장: 구글 Gemini
 - 날씨를 켰을 때의 약 1km 단위 위치나 도시 이름: Open-Meteo
 
-키, 대화 기록, 배경 사진은 폰 안에만 저장합니다. 야한 장면 판별은 폰 안에서만 하고 화면 그림은 저장하거나 보내지 않습니다. 켠 앱 이름도 밖으로 나가지 않습니다.
+키, 대화 기록, 배경 사진은 폰 안에만 저장합니다. 야한 장면 판별은 폰 안에서만 하고 화면 그림은 저장하거나 보내지 않습니다. '야한 거 아니야'를 누르면 그림 대신 그림의 특징을 나타내는 숫자만 폰에 적어 둡니다. 켠 앱 이름도 밖으로 나가지 않습니다.
 
 ## 구조
 
@@ -43,6 +43,7 @@ app/src/main/java/    앱 (Kotlin): 화면, 띄우기, 배경화면, 대사, 대
 model/claudechan.glb  캐릭터 모델 원본(앱용으로 가볍게 한 것)
 tools/convert_model.py  모델 → 앱이 읽는 형식 (assets/chara)
 tools/convert_eye.py  야한 장면 판별 모델 → 앱이 읽는 형식 (assets/eye.dat)
+tools/eye_prompts.py  판별 기준이 되는 문장들 (고치고 convert_eye.py 를 다시 돌리면 기준이 바뀜)
 tools/emu_test.py     가상 폰에서 앱을 눌러 보고 화면을 찍는 검사
 host/                 리눅스에서 엔진만 돌려 그림으로 확인하는 도구
 ```
@@ -51,6 +52,15 @@ host/                 리눅스에서 엔진만 돌려 그림으로 확인하는
 - 모델을 바꾸면 `python3 tools/convert_model.py` 실행
 - `main`에 올리면 GitHub Actions가 빌드하고, 가상 폰(안드로이드 11, 14, 16, 17)에서 눌러 본 뒤 릴리스에 올립니다.
 
+### 야한 장면 알아보기
+
+그림의 뜻을 숫자로 바꾸는 작은 신경망(PE-Core-Tiny)을 폰 안에서 직접 돌려서, "비키니를 입은 여자 사진", "수영복 입은 애니 캐릭터" 같은 문장과 "평범한 옷차림", "앱 화면" 같은 문장 중 어느 쪽에 가까운지 봅니다.
+
+- 화면에서 사진처럼 보이는 네모들을 먼저 찾고, 바뀐 곳만 다시 봅니다. 화면이 움직이거나 손이 닿으면 0.1초마다, 잠잠하면 1초에 한 번 봅니다.
+- 2018년 뒤로 나온 폰 대부분에서 되는 절반 정밀도 연산(fp16)을 써서 두 배쯤 빠르게 계산합니다.
+- 가짜 폰 화면 5,450장(짧은 영상, 피드, 채팅, 사진첩, 웹 페이지)으로 맞췄습니다. 처음 보는 사진과 그림 기준으로 평범한 화면 100장 중 1장을 착각하는 선에서 약 90%를 알아챕니다. 착각하면 '야한 거 아니야'를 누르면 됩니다.
+- 시크릿 탭처럼 캡처를 막은 화면은 까맣게만 보여서 알아볼 수 없습니다.
+
 ## 도움받은 것
 
-아이콘 [Phosphor Icons](https://phosphoricons.com) (MIT) · 날씨 [Open-Meteo](https://open-meteo.com) (CC BY 4.0) · 발 모양 참고 [MakeHuman](https://static.makehumancommunity.org) (CC0) · 야한 장면 판별 [NSFWJS](https://github.com/infinitered/nsfwjs) (MIT) · 그림 읽기 [stb_image](https://github.com/nothings/stb) (퍼블릭 도메인)
+아이콘 [Phosphor Icons](https://phosphoricons.com) (MIT) · 날씨 [Open-Meteo](https://open-meteo.com) (CC BY 4.0) · 발 모양 참고 [MakeHuman](https://static.makehumancommunity.org) (CC0) · 야한 장면 판별 [Perception Encoder](https://github.com/facebookresearch/perception_models) (Apache 2.0) · 그림 읽기 [stb_image](https://github.com/nothings/stb) (퍼블릭 도메인)

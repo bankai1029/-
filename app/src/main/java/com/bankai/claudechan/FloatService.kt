@@ -110,11 +110,11 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         inst = this
         view = CharaView(this, 1024); view.alpha = 0f; view.contentDescription = "클로드짱"; view.arrange = { _, _ -> Spot(left.toFloat(), under.toFloat(), m) }
         stage.onReady = { h.post { view.animate().alpha(1f).setDuration(240).start() } }; stage.onFail = { h.post { stopSelf() } }
-        brain = Brain(this, Brain.Place.FLOAT); touch = Toucher(this, stage, this, true); view.setOnTouchListener { _, e -> touch.onTouch(e) }
+        brain = Brain(this, Brain.Place.FLOAT); brain.occupied = { big.busy || blocking }; touch = Toucher(this, stage, this, true); view.setOnTouchListener { _, e -> touch.onTouch(e) }
         big = Big(ui, stage, view, { v -> add(v, whole()) }, { v -> try { wm.removeViewImmediate(v) } catch (_: Exception) {} }); watch = Watch(this, this)
-        box = FrameLayout(this); box.addView(view, FrameLayout.LayoutParams(MATCH, MATCH)); box.visibility = View.GONE
+        box = FrameLayout(this); box.addView(view, FrameLayout.LayoutParams(MATCH, MATCH)); box.visibility = View.GONE; box.setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) watch.wake(); false }
         if (Build.VERSION.SDK_INT >= 35) net = Net(this, wm, { f -> params(1, 1, f) }, { e -> touch.onFar(e) }).also { if (!add(it.view, it.q)) return } // 몸보다 먼저 넣어야 몸 뒤에 깔림
-        land = landscape(); vp = params(0, 0, 0); resize(false); if (!add(box, vp)) { stopSelf(); return }; box.post { onlyBody() }
+        land = landscape(); vp = params(0, 0, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH); resize(false); if (!add(box, vp)) { stopSelf(); return }; box.post { onlyBody() }
         val f = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(power, f, RECEIVER_NOT_EXPORTED) else registerReceiver(power, f)
         screen = getSystemService(PowerManager::class.java).isInteractive; refresh(); FloatTile.refresh(this); WallService.refresh()
@@ -127,7 +127,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     }
 
     override fun onDestroy() {
-        inst = null; h.removeCallbacksAndMessages(null)
+        inst = null; h.removeCallbacksAndMessages(null); bh.removeCallbacksAndMessages(null)
         if (::view.isInitialized) {
             brain.stop(); watch.close(); big.kill(); try { unregisterReceiver(power) } catch (_: Exception) {}
             listOf(menu, input, bub, box, net?.view).forEach { v -> if (v != null) try { wm.removeViewImmediate(v) } catch (_: Exception) {} }
@@ -224,7 +224,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     }
 
     /** 큰 무대에서 하던 일을 그만두고 제자리로 */
-    private fun calmDown() { if (blocking) { blocking = false; watch.rest(20_000) }; pinching = false; if (big.busy) { stage.fly(Fly.HOME, true); stage.play(Act.NONE); big.kill() } }
+    private fun calmDown() { if (blocking) { blocking = false; bh.removeCallbacksAndMessages(null); watch.rest(3_000) }; pinching = false; if (big.busy) { stage.fly(Fly.HOME, true); stage.play(Act.NONE); big.kill() } }
 
     // ───────── 손길 ─────────
     override fun onFinger(on: Boolean) { if (on) net?.spread(screenSize()) else net?.fold() }
@@ -278,36 +278,45 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         }, { go() })
     }
 
-    /** 화면을 몸으로 가로막음 */
+    /** 양팔을 쭉 뻗어 화면을 가로막음. at: 야한 부분 */
     private var blocking = false
-    private fun block() {
+    private val bh = Handler(Looper.getMainLooper())                          // 가로막는 동안의 예약들. 비켜서면 한꺼번에 취소
+    private var broke = 0L; private var broken = -1; private var wrong = 0L    // 지난번에 언제 어떻게 비켜 줬는지
+    private fun block(hot: Boolean, at: Rect?) {
         if (!shown || big.busy || dragging || input != null) return
-        blocking = true; closeMenu(); brain.dismiss(); brain.wake(); glide?.end(); stage.play(Act.STARTLE); brain.buzz(35)
-        h.postDelayed({
-            if (blocking) big.open({
-                stage.play(Act.BLOCK); stage.fly(Fly.BLOCK); stage.rush(4000); big.shut(true, 380); brain.buzz(25)
-                h.postDelayed({ if (blocking) { big.say(brain.voice(Lines.block())); big.buttons(listOf("알았어, 안 볼게" to { unblock(0) }, "이번만 봐줘" to { unblock(1) }, "야한 거 아니야" to { unblock(2) })) } }, 520)
-                h.postDelayed({ if (blocking) unblock(3) }, 16_000)
-            }, { blocking = false })
-        }, 420)
+        val s = screenSize(); val g = Shield.at(s.x, s.y, at); val t = SystemClock.elapsedRealtime(); val since = t - broke
+        val line = if (since < 120_000 && broken == 0) Lines.blockAgain() else if (since < 90_000 && broken == 3) Lines.blockStill() else Lines.block(hot)
+        blocking = true; bh.removeCallbacksAndMessages(null); watch.rest(60_000); closeMenu(); brain.dismiss(); brain.wake(); glide?.end(); brain.buzz(30)
+        stage.aim(g, hot); stage.rush(1500); stage.play(Act.STARTLE)                // 큰 무대가 깔리는 0.1초 동안 먼저 화들짝
+        big.open({
+            big.shield = g; stage.play(Act.BLOCK); stage.fly(Fly.BLOCK); stage.rush(4500); Log.i("claudechan", "가로막기 시작 ${SystemClock.elapsedRealtime() - t}ms")
+            bh.postDelayed({ brain.buzz(25) }, 270)
+            bh.postDelayed({ big.say(brain.voice(line, false)) }, 420)
+            bh.postDelayed({ big.buttons(listOf("알았어, 안 볼게" to { unblock(0) }, "이번만 봐줘" to { unblock(1) }, "야한 거 아니야" to { unblock(2) })) }, 650)
+            bh.postDelayed({ unblock(3) }, 16_000)
+        }, { blocking = false; watch.rest(1500) }, true)
     }
     /** 0 안 보기로 함, 1 이번만, 2 오해, 3 팔이 아픔 */
     private fun unblock(why: Int) {
         if (!blocking) return
-        blocking = false; watch.rest(when (why) { 0 -> 15_000L; 3 -> 60_000L; else -> 10 * 60_000L }); big.noButtons(); big.hush()
+        bh.removeCallbacksAndMessages(null); val t = SystemClock.elapsedRealtime(); val fuss = why == 2 && t - wrong < 3 * 60_000L; if (why == 2) { wrong = t; watch.wrong() }; broke = t; broken = why
+        blocking = false; watch.rest(when (why) { 0 -> 5_000L; 1 -> 5 * 60_000L; 2 -> if (fuss) 10 * 60_000L else 15_000L; else -> 20_000L }); big.noButtons(); big.hush()
         if (why == 0) try { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-        h.postDelayed({ if (big.busy) { stage.play(Act.NONE); stage.fly(Fly.HOME); big.shut(false, 460); stage.landed { if (big.busy) big.close { brain.afterBlock(why) } } } }, if (why == 0) 260 else 60)
+        h.postDelayed({ if (big.busy) { stage.play(Act.NONE); stage.fly(Fly.HOME); stage.landed { if (big.busy) big.close { brain.afterBlock(why) } } } }, if (why == 0) 240 else 40)
     }
-    fun previewBlock() { h.postDelayed({ block() }, 900) }
+    fun previewBlock() { h.postDelayed({ hotNext = !hotNext; block(hotNext, null) }, 700) }
+    private var hotNext = false
 
     // ───────── 화면 보기 ─────────
     override fun onWatch(on: Boolean) { if (on || inst == null) return; try { foreground(false) } catch (_: Exception) {}; if (shown && p.guard > 0 && !once) h.postDelayed({ offerEyes() }, 1500) }
-    override fun onLewd(level: Int) { if (!shown || big.busy || input != null || dragging) return; if (level >= 2 && p.guard == 2) block() else brain.blush() }
+    override fun onLewd(hot: Boolean, at: Rect) { if (!shown || big.busy || input != null || dragging) return; if (p.guard == 2) block(hot, at) else { watch.rest(25_000); brain.blush() } }
+    private var blackSaid = -10 * 3600_000L
+    override fun onBlack() { val t = SystemClock.elapsedRealtime(); if (!shown || big.busy || input != null || p.guard == 0 || t - blackSaid < 6 * 3600_000L) return; blackSaid = t; brain.say(Lines.eyesBlack()) }
     override fun mine(): Rect? = if (shown) Rect(vp.x, vp.y, vp.x + vp.width, vp.y + vp.height) else null
 
     private var once = false; private var offered = -10 * 3600_000L
     /** 화면 보기가 꺼져 있으면 다시 켤지 물어봄. 귀찮지 않게 세 시간에 한 번만 */
-    private fun offerEyes() { val t = SystemClock.elapsedRealtime(); if (!shown || watch.on || p.guard == 0 || big.busy || t - offered < 3 * 3600_000L) return; offered = t; brain.say(Lines.eyesOffer()); tapBubble = { askEyes(false) } }
+    private fun offerEyes() { val t = SystemClock.elapsedRealtime(); if (!shown || watch.on || p.guard == 0 || big.busy || blocking || t - offered < 3 * 3600_000L) return; offered = t; brain.say(Lines.eyesOffer()); tapBubble = { askEyes(false) } }
     fun askEyes(shot: Boolean) { closeMenu(); startActivity(Intent(this, EyeActivity::class.java).putExtra("shot", shot).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
     /** 화면 공유 허락을 받은 뒤 */
     fun gotEyes(code: Int, data: Intent, shot: Boolean) {

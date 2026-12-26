@@ -21,7 +21,7 @@ void Engine::base(Ctl& c, float dt) {
     poseT = std::min(1.f, poseT + dt / .6f); bool held = pose_ && !fly_; poseK = clamp(poseK + (held ? dt : -dt) / (fly_ ? .4f : .6f), 0, 1); Pose P = lerpStruct(from_, to_, smooth(0, 1, poseT)); float k = smooth(0, 1, poseK), live = edit_ ? 0 : 1;
     auto mx = [&](float a, float b) { return a + (b - a) * k; };
     // 튀어나갔다 돌아오기: 움츠렸다가 확 나오고, 돌아갈 땐 조금 느긋하게
-    if (fly_ || flyK > 0) { flyT += dt; if (fly_) { float t = clamp((flyT - .15f) / .36f, 0, 1); flyK = std::max(flyFrom, t < .5f ? 4 * t * t * t : 1 - 4 * (1 - t) * (1 - t) * (1 - t)); if (fly_ == 1) flyK += .022f * smooth(1.02f, 1.12f, flyT) * smooth(1.44f, 1.32f, flyT); } else { float t = clamp(flyT / .46f, 0, 1); flyK = flyFrom * (1 - smooth(0, 1, t)); if (t >= 1) flyK = 0; } }
+    if (fly_ || flyK > 0) { flyT += dt; if (fly_ == 2) { float t = std::max(0.f, flyT - .06f); flyK = std::max(flyFrom * std::exp(-9 * t), 1 - std::exp(-11.5f * t) * (std::cos(11.5f * t) + std::sin(11.5f * t))); } else if (fly_) { float t = clamp((flyT - .15f) / .36f, 0, 1); flyK = std::max(flyFrom, t < .5f ? 4 * t * t * t : 1 - 4 * (1 - t) * (1 - t) * (1 - t)); if (fly_ == 1) flyK += .022f * smooth(1.02f, 1.12f, flyT) * smooth(1.44f, 1.32f, flyT); } else { float t = clamp(flyT / .46f, 0, 1); flyK = flyFrom * (1 - smooth(0, 1, t)); if (t >= 1) flyK = 0; } }
     // 자세 바꾸기
     postNext -= dt; if (postNext < 0 && act_ == A_NONE && !pat_ && !grab_ && !pose_) { prevPosture = posture; posture = (posture + 1 + rng.i(3)) % 4; postT = 0; postNext = rng.r(16, 38); }
     postT = std::min(1.f, postT + dt / 1.1f); float pt = smooth(0, 1, postT);

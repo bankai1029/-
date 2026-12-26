@@ -54,10 +54,10 @@ class Speech(val text: String) {
 /** 머리 옆 말풍선 */
 @SuppressLint("ViewConstructor")
 class BubbleView(ctx: Context, private val maxW: Int) : View(ctx) {
-    /** 꼬리가 향하는 쪽: -1 왼쪽, 1 오른쪽, 0 아래 */
+    /** 꼬리가 향하는 쪽: -1 왼쪽, 1 오른쪽, 0 아래, 2 위 */
     var tail = -1
         set(v) { if (field != v) { field = v; requestLayout(); invalidate() } }
-    /** 꼬리 높이(위에서부터 비율). 아래 꼬리일 땐 가로 비율 */
+    /** 꼬리 높이(위에서부터 비율). 위나 아래 꼬리일 땐 가로 비율 */
     var tailAt = .45f
     var speech: Speech? = null
         private set
@@ -83,7 +83,7 @@ class BubbleView(ctx: Context, private val maxW: Int) : View(ctx) {
     fun hurry(): Boolean { val s = speech ?: return false; if (SystemClock.uptimeMillis() - t0 >= s.ms) return false; t0 = 0; invalidate(); return true }
 
     override fun onMeasure(ws: Int, hs: Int) {
-        val side = if (tail == 0) 0 else tw; val under = if (tail == 0) tw else 0; val lim = min(maxW, if (MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED) maxW else MeasureSpec.getSize(ws))
+        val flat = tail == 0 || tail == 2; val side = if (flat) 0 else tw; val under = if (flat) tw else 0; val lim = min(maxW, if (MeasureSpec.getMode(ws) == MeasureSpec.UNSPECIFIED) maxW else MeasureSpec.getSize(ws))
         if (thinking || span == null) { setMeasuredDimension(px * 2 + dp(34) + side + dp(3), py * 2 + dp(12) + under + dp(4)); return }
         val inner = lim - px * 2 - side - dp(3); val t = speech!!.text
         val want = min(inner, ceil(Layout.getDesiredWidth(t, tp)).toInt() + 1).coerceAtLeast(dp(20)); val had = lay
@@ -101,11 +101,12 @@ class BubbleView(ctx: Context, private val maxW: Int) : View(ctx) {
     private fun build(s: CharSequence, w: Int) = StaticLayout.Builder.obtain(s, 0, s.length, tp, w).setLineSpacing(0f, 1.16f).setIncludePad(false).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).build()
 
     override fun onDraw(c: Canvas) {
-        val e = edge.strokeWidth / 2 + dp(.5f); val l = if (tail < 0) tw.toFloat() else 0f; val r = if (tail > 0) tw.toFloat() else 0f; val u = if (tail == 0) tw.toFloat() else 0f
-        box.set(l + e, e, width - r - e - dp(1), height - u - e - dp(3)); val rad = min(dp(18).toFloat(), box.height() / 2)
+        val e = edge.strokeWidth / 2 + dp(.5f); val l = if (tail < 0) tw.toFloat() else 0f; val r = if (tail == 1) tw.toFloat() else 0f; val u = if (tail == 0) tw.toFloat() else 0f; val o = if (tail == 2) tw.toFloat() else 0f
+        box.set(l + e, o + e, width - r - e - dp(1), height - u - e - dp(3)); val rad = min(dp(18).toFloat(), box.height() / 2)
         path.rewind(); path.addRoundRect(box, rad, rad, Path.Direction.CW)
         val t = Path(); val hw = dp(7).toFloat()
         if (tail == 0) { val x = (box.left + box.width() * tailAt).coerceIn(box.left + rad + hw, (box.right - rad - hw).coerceAtLeast(box.left + rad + hw)); t.moveTo(x - hw, box.bottom - dp(2)); t.quadTo(x, box.bottom + dp(3), x + dp(1), box.bottom + u - dp(1)); t.quadTo(x + hw * .8f, box.bottom + dp(4), x + hw, box.bottom - dp(2)); t.close() }
+        else if (tail == 2) { val x = (box.left + box.width() * tailAt).coerceIn(box.left + rad + hw, (box.right - rad - hw).coerceAtLeast(box.left + rad + hw)); t.moveTo(x - hw, box.top + dp(2)); t.quadTo(x, box.top - dp(3), x + dp(1), box.top - o + dp(1)); t.quadTo(x + hw * .8f, box.top - dp(4), x + hw, box.top + dp(2)); t.close() }
         else { val y = (box.top + box.height() * tailAt).coerceIn(box.top + min(rad, box.height() / 2 - 1), box.bottom - min(rad, box.height() / 2 - 1)); val s = if (tail < 0) -1 else 1; val x = if (s < 0) box.left else box.right; t.moveTo(x - s * dp(2), y - hw); t.quadTo(x + s * dp(3), y - dp(1), x + s * (tw - dp(1)), y + dp(4)); t.quadTo(x + s * dp(3), y + dp(5), x - s * dp(2), y + hw); t.close() }
         path.op(t, Path.Op.UNION)
         c.save(); c.translate(dp(1).toFloat(), dp(2.5f).toFloat()); c.drawPath(path, shade); c.restore(); c.drawPath(path, fill); c.drawPath(path, edge)

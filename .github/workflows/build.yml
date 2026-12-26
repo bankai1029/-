@@ -39,6 +39,13 @@ jobs:
           name: apk
           path: out/claudechan.apk
 
+  # 폰과 같은 ARM 기계에서 판별기의 빠른 쪽(절반 정밀도)이 맞게 계산하는지 확인
+  eye:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash host/eye_check.sh
+
   # 가상 폰에 깔아서 실제로 눌러 보고 화면을 찍음
   screens:
     needs: build
@@ -85,7 +92,7 @@ jobs:
           path: shots
 
   release:
-    needs: [build, screens]
+    needs: [build, eye, screens]
     runs-on: ubuntu-latest
     permissions:
       contents: write

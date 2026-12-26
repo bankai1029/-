@@ -1,82 +1,96 @@
-#include "eye.h"
+#define EYE_F float
+#define EYE_MAKE makeEye32
+#include "eye_core.h"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
+EyeNet::~EyeNet() {}
+#if defined(__aarch64__) && defined(__linux__)
+#include <sys/auxv.h>
+EyeNet* makeEyeFast();
+static bool canFast() { unsigned long c = getauxval(16 /*AT_HWCAP*/); return (c >> 9 & 1) && (c >> 10 & 1); } // FPHP, ASIMDHP
+#elif defined(__x86_64__) && defined(EYE_X86_FAST)
+EyeNet* makeEyeFast();
+static bool canFast() { return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma"); }
+#elif defined(EYE_TEST16)
+EyeNet* makeEyeFast();
+static bool canFast() { return true; }
+#else
+static EyeNet* makeEyeFast() { return nullptr; }
+static bool canFast() { return false; }
+#endif
 
-typedef float v4 __attribute__((vector_size(16)));
-static inline v4 ld(const float* p) { v4 r; memcpy(&r, p, 16); return r; }
-static inline void st(float* p, v4 v) { memcpy(p, &v, 16); }
-static inline v4 all(float f) { return v4{f, f, f, f}; }
-static inline v4 lo(v4 a, v4 b) { return a < b ? a : b; }
-static inline v4 hi(v4 a, v4 b) { return a > b ? a : b; }
-
-bool Eye::load(const std::vector<uint8_t>& d) {
-    if (d.size() < 18 || memcmp(d.data(), "EYE1", 4)) return false;
-    const uint8_t* p = d.data() + 4, *end = d.data() + d.size(); uint16_t n[3]; memcpy(&mul, p, 4); memcpy(&sub, p + 4, 4); memcpy(n, p + 8, 6); p += 14; L.resize(n[0]);
-    for (auto& l : L) {
-        if (end - p < 16) return false; uint16_t c[2]; float q[2]; l.dw = p[0]; l.k = p[1] & 15; l.st = p[1] >> 4; l.relu = p[2]; l.res = p[3]; memcpy(c, p + 4, 4); memcpy(q, p + 8, 8); p += 16; l.ci = c[0]; l.co = c[1];
-        size_t kk = l.k * l.k, m = kk * l.ci * (l.dw ? 1 : l.co); if ((size_t)(end - p) < m + l.co * 4) return false;
-        int bl = (l.co + 7) / 8; auto val = [&](size_t i) { return p[i] * q[1] + q[0]; };
-        if (l.dw) {
-            l.w.assign(kk * bl * 8, 0); for (size_t i = 0; i < kk; i++) for (int c_ = 0; c_ < l.co; c_++) l.w[i * bl * 8 + c_] = val(i * l.ci + c_);
-        }
-        else { l.w.assign((size_t)bl * kk * l.ci * 8, 0); for (size_t i = 0; i < kk * l.ci; i++) for (int o = 0; o < l.co; o++) l.w[(size_t)(o / 8) * kk * l.ci * 8 + i * 8 + o % 8] = val(i * l.co + o); } // 출력 8개씩 묶어서 재배열
-        p += m; l.b.assign(bl * 8, 0); memcpy(l.b.data(), p, l.co * 4); p += l.co * 4;
-    }
-    fi = n[1]; fo = n[2]; if ((size_t)(end - p) != (size_t)(fi * fo + fo) * 4) return false; fw.resize(fi * fo); fb.resize(fo); memcpy(fw.data(), p, fi * fo * 4); memcpy(fb.data(), p + fi * fo * 4, fo * 4); return true;
+bool Eye::load(const std::vector<uint8_t>& d, bool quick) {
+    if (d.size() < 32 || memcmp(d.data(), "EYE2", 4)) return false;
+    fast_ = quick && canFast(); net.reset(fast_ ? makeEyeFast() : makeEye32()); if (!net->load(d.data() + 4, d.size() - 4)) return false;
+    const uint8_t *p = d.data() + 4 + net->used, *end = d.data() + d.size(); uint16_t n[3]; if (end - p < 6) return false; memcpy(n, p, 6); p += 6; nh = n[0]; nm = n[1]; ns = n[2]; size_t all = nh + nm + ns; if ((size_t)(end - p) != (all * 4 + all * DIM) + (DIM * 2 + 2) * 4) return false;
+    std::vector<float> s(all); memcpy(s.data(), p, all * 4); p += all * 4; T.resize(all * DIM); for (size_t i = 0; i < all; i++) for (int k = 0; k < DIM; k++) T[i * DIM + k] = (int8_t)p[i * DIM + k] * s[i]; p += all * DIM;
+    w.resize(DIM); mu.resize(DIM); memcpy(w.data(), p, DIM * 4); memcpy(mu.data(), p + DIM * 4, DIM * 4); memcpy(&k0, p + DIM * 8, 4); memcpy(&k1, p + DIM * 8 + 4, 4); return true;
 }
 
-// 그림은 높이*너비*채널 순서, 채널은 8의 배수로 채워서 담는다
-void Eye::run(const float* rgb, float out[5]) {
-    int S = 224, C = 3, pad = 8; A.assign((size_t)S * S * pad, 0); for (int i = 0; i < S * S; i++) for (int c = 0; c < 3; c++) A[i * pad + c] = rgb[i * 3 + c] * mul - sub;
-    std::vector<float> keep; int keepC = 0;
-    for (size_t li = 0; li < L.size(); li++) {
-        const Layer& l = L[li]; int s1 = (S + l.st - 1) / l.st, bl = (l.co + 7) / 8, p1 = bl * 8, tot = std::max(0, (s1 - 1) * l.st + l.k - S), pb = tot / 2; B.resize((size_t)s1 * s1 * p1);
-        // 블록의 첫 층이면 입력을 기억해 둠 (끝에서 더할 것)
-        if (!l.dw && l.k == 1 && l.relu && li + 2 < L.size() && L[li + 2].res) { keep = A; keepC = pad; }
-        v4 six = all(6), zero = all(0);
-        if (l.dw) {
-            for (int y = 0; y < s1; y++) for (int x = 0; x < s1; x++) { float* o = &B[((size_t)y * s1 + x) * p1]; int y0 = y * l.st - pb, x0 = x * l.st - pb; const float* src[9]; const float* wt[9]; int n = 0;
-                for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) { int yy = y0 + j, xx = x0 + i; if (yy < 0 || xx < 0 || yy >= S || xx >= S) continue; src[n] = &A[((size_t)yy * S + xx) * pad]; wt[n++] = &l.w[(j * 3 + i) * p1]; }
-                for (int c = 0; c < p1; c += 4) { v4 a = ld(&l.b[c]); for (int k = 0; k < n; k++) a += ld(src[k] + c) * ld(wt[k] + c); st(o + c, l.relu ? hi(zero, lo(six, a)) : a); } }
-        } else {
-            // 필요한 이웃을 한 줄로 모은 뒤 행렬 곱. 4픽셀 x 8채널씩
-            int in = l.k * l.k * l.ci; const int R = 4; K.resize((size_t)R * in);
-            for (int px = 0; px < s1 * s1; px += R) { int r = std::min(R, s1 * s1 - px); const float* q[R];
-                for (int t = 0; t < r; t++) { int y = (px + t) / s1, x = (px + t) % s1; if (l.k == 1) { q[t] = &A[((size_t)(y * l.st) * S + x * l.st) * pad]; continue; }
-                    float* d = &K[(size_t)t * in]; q[t] = d; for (int j = 0; j < l.k; j++) for (int i = 0; i < l.k; i++, d += l.ci) { int yy = y * l.st - pb + j, xx = x * l.st - pb + i; if (yy < 0 || xx < 0 || yy >= S || xx >= S) memset(d, 0, l.ci * 4); else memcpy(d, &A[((size_t)yy * S + xx) * pad], l.ci * 4); } }
-                for (int t = r; t < R; t++) q[t] = q[0];
-                for (int o = 0; o < bl; o++) { const float* w = &l.w[(size_t)o * in * 8]; v4 b0 = ld(&l.b[o * 8]), b1 = ld(&l.b[o * 8 + 4]), a[8] = {b0, b1, b0, b1, b0, b1, b0, b1};
-                    for (int i = 0; i < in; i++, w += 8) { v4 w0 = ld(w), w1 = ld(w + 4), x0 = all(q[0][i]), x1 = all(q[1][i]), x2 = all(q[2][i]), x3 = all(q[3][i]); a[0] += x0 * w0; a[1] += x0 * w1; a[2] += x1 * w0; a[3] += x1 * w1; a[4] += x2 * w0; a[5] += x2 * w1; a[6] += x3 * w0; a[7] += x3 * w1; }
-                    for (int t = 0; t < r; t++) { float* d = &B[(size_t)(px + t) * p1 + o * 8]; for (int h = 0; h < 2; h++) { v4 v = a[t * 2 + h]; st(d + h * 4, l.relu ? hi(zero, lo(six, v)) : v); } } } }
-        }
-        if (l.res && keepC == p1) for (size_t i = 0; i < B.size(); i += 4) st(&B[i], ld(&B[i]) + ld(&keep[i]));
-        A.swap(B); S = s1; C = l.co; pad = p1;
-    }
-    std::vector<float> f(C, 0); for (int i = 0; i < S * S; i++) for (int c = 0; c < C; c++) f[c] += A[(size_t)i * pad + c]; float m = -1e9f, sum = 0; for (float& v : f) v /= S * S;
-    for (int o = 0; o < fo && o < 5; o++) { float v = fb[o]; for (int i = 0; i < fi; i++) v += f[i] * fw[(size_t)i * fo + o]; out[o] = v; m = std::max(m, v); } for (int o = 0; o < 5; o++) sum += out[o] = std::exp(out[o] - m); for (int o = 0; o < 5; o++) out[o] /= sum;
+float Eye::judge(const float* e, float* hot) const {
+    auto lse = [&](int a, int b) { float v[256], m = -1e9f, s = 0; for (int i = a; i < b; i++) { float z = 0; const float* t = &T[(size_t)i * DIM]; for (int k = 0; k < DIM; k++) z += e[k] * t[k]; m = std::max(m, v[i - a] = z * 100); } for (int i = 0; i < b - a; i++) s += std::exp(v[i] - m); return m + std::log(s); };
+    float h = lse(0, nh), m = lse(nh, nh + nm), n = lse(nh + nm, nh + nm + ns), hi = std::max(h, m), r = 0; if (hot) *hot = h - m; for (int k = 0; k < DIM; k++) r += (e[k] - mu[k]) * w[k]; return (hi + std::log(std::exp(h - hi) + std::exp(m - hi)) - n) * k0 + r + k1;
 }
 
-void Eye::look(const uint8_t* px, int stride, int x, int y, int w, int h, float out[5]) {
-    const int S = 224; std::vector<float> in(S * S * 3); // 넓게 평균 내며 줄임
-    for (int j = 0; j < S; j++) { int y0 = y + j * h / S, y1 = std::max(y0 + 1, y + (j + 1) * h / S); for (int i = 0; i < S; i++) { int x0 = x + i * w / S, x1 = std::max(x0 + 1, x + (i + 1) * w / S); int s[3] = {}, n = (y1 - y0) * (x1 - x0);
-        for (int b = y0; b < y1; b++) { const uint8_t* p = px + (size_t)b * stride + x0 * 4; for (int a = x0; a < x1; a++, p += 4) { s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; } } for (int c = 0; c < 3; c++) in[(j * S + i) * 3 + c] = s[c] / (255.f * n); } }
-    run(in.data(), out);
+void Eye::look(const uint8_t* px, int stride, int x, int y, int w_, int h_, bool flip, float need, Look& o) const {
+    const int S = G * 16; std::vector<float> in(S * S * 3), tok((size_t)G * G * DIM); // 넓게 평균 내며 224x224 로 줄이고, 16x16 조각 순서로 담음
+    for (int j = 0; j < S; j++) { int y0 = y + j * h_ / S, y1 = std::max(y0 + 1, y + (j + 1) * h_ / S); for (int i = 0; i < S; i++) { int x0 = x + i * w_ / S, x1 = std::max(x0 + 1, x + (i + 1) * w_ / S), s[3] = {}, n = (y1 - y0) * (x1 - x0), t = flip ? S - 1 - i : i;
+        for (int b = y0; b < y1; b++) { const uint8_t* p = px + (size_t)b * stride + x0 * 4; for (int a = x0; a < x1; a++, p += 4) { s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; } } float* q = &in[((size_t)(j / 16 * G + t / 16) * 256 + (j % 16) * 16 + t % 16) * 3]; for (int c = 0; c < 3; c++) q[c] = s[c] / (127.5f * n) - 1; } }
+    o.box[0] = x; o.box[1] = y; o.box[2] = w_; o.box[3] = h_; struct Ask { const Eye* me; Look* o; float need; } ask{this, &o, need}; if (!net->run(in.data(), o.e, tok.data(), [](void* a, const float* e) { auto* q = (Ask*)a; q->o->score = q->me->judge(e, &q->o->hot); return q->o->score > q->need; }, &ask)) return;
+    // 칸마다 따로 물어봐서 야한 쪽 칸들이 모인 네모를 찾음 (양끝 10% 는 버림)
+    float v[G * G], m = -1e9f, sum = 0, cx[G] = {}, cy[G] = {}; for (int i = 0; i < G * G; i++) m = std::max(m, v[i] = judge(&tok[(size_t)i * DIM], nullptr)); for (int i = 0; i < G * G; i++) { float k = std::max(0.f, v[i] - m + 6); k *= k; cx[flip ? G - 1 - i % G : i % G] += k; cy[i / G] += k; sum += k; }
+    auto span = [&](const float* c, int& a, int& b) { float t = 0; a = 0; while (a < G - 1 && (t += c[a]) < sum * .1f) a++; t = 0; b = G - 1; while (b > a && (t += c[b]) < sum * .1f) b--; }; int a, b, c, d; span(cx, a, b); span(cy, c, d); o.box[0] = x + a * w_ / G; o.box[2] = (b + 1 - a) * w_ / G; o.box[1] = y + c * h_ / G; o.box[3] = (d + 1 - c) * h_ / G;
 }
 
-static inline bool fleshy(const uint8_t* p) { float r = p[0], g = p[1], c = p[2], cb = 128 - .1687f * r - .3313f * g + .5f * c, cr = 128 + .5f * r - .4187f * g - .0813f * c; return r > 70 && cr > 134 && cr < 175 && cb > 78 && cb < 128 && r > c; }
-float Eye::skin(const uint8_t* px, int stride, int x, int y, int w, int h) {
-    int n = 0, k = 0, st = std::max(2, w / 90); for (int b = y; b < y + h; b += st) { const uint8_t* p = px + (size_t)b * stride + x * 4; for (int a = 0; a < w; a += st, k++) if (fleshy(p + a * 4)) n++; }
-    return k ? n / (float)k : 0;
+// ───────── 바뀐 곳 찾기 ─────────
+void Scene::keep() { memcpy(old, cur, sizeof cur); memset(diff, 0, sizeof diff); has = true; }
+float Scene::dark() const { int n = 0, a = GX * GY / 16, b = GX * GY - a; for (int i = a; i < b; i++) n += cur[i * 3] < 2 && cur[i * 3 + 1] < 2 && cur[i * 3 + 2] < 2; return (float)n / (b - a); }
+float Scene::see(const uint8_t* px, int stride, int W, int H) {
+    if (W != W_ || H != H_) { has = false; W_ = W; H_ = H; } int gx = W < H ? GX : GY, gy = W < H ? GY : GX, n = 0, z = 0; const int K = 5;
+    for (int j = 0; j < gy; j++) for (int i = 0; i < gx; i++) { int s[3] = {}; for (int b = 0; b < K; b++) for (int a = 0; a < K; a++) { const uint8_t* p = px + (size_t)((j * K + b) * 2 + 1) * H / (gy * K * 2) * stride + (size_t)((i * K + a) * 2 + 1) * W / (gx * K * 2) * 4; for (int c = 0; c < 3; c++) s[c] += p[c]; }
+        uint8_t* q = cur + (j * gx + i) * 3; const uint8_t* o = old + (j * gx + i) * 3; int d = 0, e = 0; for (int c = 0; c < 3; c++) { int v = s[c] / (K * K); e = std::max(e, std::abs(q[c] - v)); q[c] = v; d = std::max(d, std::abs(v - o[c])); } n += diff[j * gx + i] = !has || d > 9; z += e > 9; }
+    jump = has ? (float)z / (gx * gy) : 1; return (float)n / (gx * gy);
 }
-bool Eye::focus(const uint8_t* px, int stride, int W, int H, int box[4]) {
-    int st = std::max(2, std::min(W, H) / 90), gw = W / st, gh = H / st, n = 0; std::vector<int> cx(gw), cy(gh);
-    for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) if (fleshy(px + (size_t)(y * st) * stride + x * st * 4)) { cx[x]++; cy[y]++; n++; }
-    if (n < gw * gh * .02f) return false;
-    auto span = [&](const std::vector<int>& c, int& a, int& b) { int m = 0, i = 0, cut = n / 20; while (i < (int)c.size() && (m += c[i]) < cut) i++; a = i; m = 0; i = (int)c.size() - 1; while (i > a && (m += c[i]) < cut) i--; b = i + 1; }; // 양 끝 5% 는 버림
-    int x0, x1, y0, y1; span(cx, x0, x1); span(cy, y0, y1); int mx = (x1 - x0) * 12 / 100 + 2, my = (y1 - y0) * 12 / 100 + 2; x0 = std::max(0, x0 - mx); x1 = std::min(gw, x1 + mx); y0 = std::max(0, y0 - my); y1 = std::min(gh, y1 + my);
-    int w = (x1 - x0) * st, h = (y1 - y0) * st; if (w < W / 6 || h < H / 12 || (float)w * h > .62f * W * H) return false; box[0] = x0 * st; box[1] = y0 * st; box[2] = w; box[3] = h; return true;
+float Scene::peek(const uint8_t* px, int stride, int W, int H) const { if (W != W_ || H != H_) return 1; Scene t; t.W_ = W; t.H_ = H; memcpy(t.old, cur, sizeof cur); t.has = true; return t.see(px, stride, W, H); }
+float Scene::moved(int x, int y, int w, int h) const {
+    int gx = W_ < H_ ? GX : GY, gy = W_ < H_ ? GY : GX, x0 = x * gx / W_, x1 = std::min(gx, ((x + w) * gx + W_ - 1) / W_), y0 = y * gy / H_, y1 = std::min(gy, ((y + h) * gy + H_ - 1) / H_), n = 0, m = 0; for (int j = y0; j < y1; j++) for (int i = x0; i < x1; i++) { n += diff[j * gx + i]; m++; } return m ? (float)n / m : 0;
 }
+
+// 한 줄(또는 한 칸 폭의 세로줄)이 통째로 같은 색이면 거기서 자르고, 남은 덩어리를 다시 자름
+namespace {
+struct Cut { std::vector<uint8_t> b; int W, H; std::vector<int> out;
+    void go(int x0, int y0, int x1, int y1, int depth, bool hz, bool tried) {
+        int n = hz ? y1 - y0 : x1 - x0, m = hz ? x1 - x0 : y1 - y0; if (n <= 0 || m <= 0) return; std::vector<uint8_t> lo(n * 3, 255), hi(n * 3, 0);
+        if (hz) for (int i = 0; i < n; i++) { const uint8_t* p = &b[((size_t)(y0 + i) * W + x0) * 3]; for (int k = 0; k < m; k += 2) for (int c = 0; c < 3; c++) { uint8_t v = p[k * 3 + c]; lo[i * 3 + c] = std::min(lo[i * 3 + c], v); hi[i * 3 + c] = std::max(hi[i * 3 + c], v); } }
+        else for (int k = 0; k < m; k += 2) { const uint8_t* p = &b[((size_t)(y0 + k) * W + x0) * 3]; for (int i = 0; i < n * 3; i++) { lo[i] = std::min(lo[i], p[i]); hi[i] = std::max(hi[i], p[i]); } }
+        std::vector<int> r; for (int i = 0; i < n; i++) { bool flat = hi[i * 3] - lo[i * 3] < 16 && hi[i * 3 + 1] - lo[i * 3 + 1] < 16 && hi[i * 3 + 2] - lo[i * 3 + 2] < 16; if (flat) continue; if (!r.empty() && i - r.back() < 2) r.back() = i + 1; else { r.push_back(i); r.push_back(i + 1); } } // 2칸(4px) 이상 벌어져야 자름
+        bool whole = r.size() == 2 && r[0] <= 1 && r[1] >= n - 1; if ((whole && tried) || !depth) { out.insert(out.end(), {x0, y0, x1, y1}); return; }
+        for (size_t i = 0; i < r.size(); i += 2) { if (r[i + 1] - r[i] < (hz ? 24 : 36)) continue; if (hz) go(x0, y0 + r[i], x1, y0 + r[i + 1], depth - !whole, false, whole); else go(x0 + r[i], y0, x0 + r[i + 1], y1, depth - !whole, true, whole); }
+    } };
+}
+// 넓게 깔린 단색(바탕색)을 알아내고, 바탕이 아닌 것으로 꽉 찬 덩어리를 찾음. 글자는 사이사이로 바탕이 비쳐서 걸러짐
+static void blobs(const Cut& c, std::vector<int>& out) {
+    const int W = c.W, H = c.H, B = 4, gw = W / B, gh = H / B; static thread_local std::vector<int> cnt; cnt.assign(1 << 18, 0); auto id = [](const uint8_t* p) { return p[0] >> 2 << 12 | p[1] >> 2 << 6 | p[2] >> 2; };
+    for (int y = 0; y + 1 < H; y++) { const uint8_t *p = &c.b[(size_t)y * W * 3], *q = p + W * 3; for (int x = 0; x + 1 < W; x++, p += 3, q += 3) if (p[0] == p[3] && p[1] == p[4] && p[2] == p[5] && p[0] == q[0] && p[1] == q[1] && p[2] == q[2]) cnt[id(p)]++; }
+    int bg[5], n = 0; for (int k = 0; k < 5; k++) { int m = std::max_element(cnt.begin(), cnt.end()) - cnt.begin(); if (cnt[m] < W * H / 40) break; bg[n++] = m; cnt[m] = 0; } if (!n) return;
+    std::vector<uint8_t> s(gw * gh); std::vector<int> st; auto far = [&](const uint8_t* p) { for (int k = 0; k < n; k++) if (std::abs(p[0] - ((bg[k] >> 12) * 4 + 2)) < 7 && std::abs(p[1] - ((bg[k] >> 6 & 63) * 4 + 2)) < 7 && std::abs(p[2] - ((bg[k] & 63) * 4 + 2)) < 7) return 0; return 1; };
+    for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) { int m = 0; for (int b = 0; b < B; b++) { const uint8_t* p = &c.b[((size_t)(y * B + b) * W + x * B) * 3]; for (int a = 0; a < B; a++) m += far(p + a * 3); } s[y * gw + x] = m >= 13; }
+    for (int k = 0; k < gw * gh; k++) if (s[k] == 1) { int x0 = gw, x1 = 0, y0 = gh, y1 = 0, m = 0; st.assign(1, k); s[k] = 2; while (!st.empty()) { int q = st.back(), x = q % gw, y = q / gw; st.pop_back(); m++; x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); auto go = [&](int r) { if (s[r] == 1) { s[r] = 2; st.push_back(r); } }; if (x) go(q - 1); if (x + 1 < gw) go(q + 1); if (y) go(q - gw); if (y + 1 < gh) go(q + gw); }
+        if (m > (x1 + 1 - x0) * (y1 + 1 - y0) * .35f) out.insert(out.end(), {std::max(0, x0 * B - 1), std::max(0, y0 * B - 1), std::min(W, (x1 + 1) * B + 1), std::min(H, (y1 + 1) * B + 1)}); }
+}
+int Eye::boxes(const uint8_t* px, int stride, int W, int H, int* o, int max) {
+    Cut c; c.W = W / 2; c.H = H / 2; c.b.resize((size_t)c.W * c.H * 3); for (int y = 0; y < c.H; y++) { const uint8_t* p = px + (size_t)y * 2 * stride; uint8_t* q = &c.b[(size_t)y * c.W * 3]; for (int x = 0; x < c.W; x++) { q[x * 3] = p[x * 8]; q[x * 3 + 1] = p[x * 8 + 1]; q[x * 3 + 2] = p[x * 8 + 2]; } }
+    blobs(c, c.out); c.go(0, 0, c.W, c.H, 6, true, false); struct R { int a, x, y, w, h; }; std::vector<R> r; float s = std::min(c.W, c.H), l = std::max(c.W, c.H);
+    for (size_t i = 0; i < c.out.size(); i += 4) { int x = c.out[i], y = c.out[i + 1], w = c.out[i + 2] - x, h = c.out[i + 3] - y; if (std::min(w, h) < s * .16f || w * h < s * l * .02f) continue; bool dup = false; for (auto& q : r) { float ix = std::min(x + w, (q.x + q.w) / 2) - std::max(x, q.x / 2), iy = std::min(y + h, (q.y + q.h) / 2) - std::max(y, q.y / 2), a = std::max(0.f, ix) * std::max(0.f, iy); dup |= a > .75f * (w * h + q.a - a); } if (!dup) r.push_back({w * h, x * 2, y * 2, w * 2, h * 2}); }
+    std::sort(r.begin(), r.end(), [](const R& a, const R& b) { return a.a > b.a; }); int n = std::min<int>(max, r.size()); for (int i = 0; i < n; i++) { o[i * 4] = r[i].x; o[i * 4 + 1] = r[i].y; o[i * 4 + 2] = r[i].w; o[i * 4 + 3] = r[i].h; } return n;
+}
+
+int Eye::plan(const uint8_t* px, int stride, int W, int H, int* o, int max) {
+    int b[4 * 20], nb = boxes(px, stride, W, H, b, 20), n = 0; auto put = [&](int x, int y, int w, int h) { if (n >= max) return; for (int i = 0; i < n; i++) { const int* q = o + i * 4; float ix = std::min(x + w, q[0] + q[2]) - std::max(x, q[0]), iy = std::min(y + h, q[1] + q[3]) - std::max(y, q[1]), a = std::max(0.f, ix) * std::max(0.f, iy); if (a > .8f * ((float)w * h + (float)q[2] * q[3] - a)) return; } int* q = o + n++ * 4; q[0] = x; q[1] = y; q[2] = w; q[3] = h; };
+    int s = std::min(W, H), l = std::max(W, H), m = std::max(1, (int)std::ceil((float)l / s + .3f)); auto sq = [&](int i) { int a = m == 1 ? 0 : (l - s) * i / (m - 1); W < H ? put(0, a, s, s) : put(a, 0, s, s); }; auto box = [&](int i) { if (i < nb) put(b[i * 4], b[i * 4 + 1], b[i * 4 + 2], b[i * 4 + 3]); };
+    box(0); put(0, 0, W, H); box(1); sq(m / 2); box(2); box(3); for (int i = 0; i < m; i++) if (i != m / 2) sq(i); for (int i = 4; i < nb; i++) box(i); return n;
+}
+
 void Eye::hide(uint8_t* px, int stride, int W, int H, int x0, int y0, int x1, int y1) {
     y0 = std::max(0, y0); y1 = std::min(H, y1); int a = std::max(0, x0), b = std::min(W, x1); if (b <= a) return;
     for (int y = y0; y < y1; y++) { uint8_t* p = px + (size_t)y * stride; const uint8_t *l = a > 0 ? p + (a - 1) * 4 : b < W ? p + b * 4 : nullptr, *r = b < W ? p + b * 4 : l; if (!l) return; uint8_t c0[3] = {l[0], l[1], l[2]}, c1[3] = {r[0], r[1], r[2]}; for (int x = a; x < b; x++) for (int c = 0; c < 3; c++) p[x * 4 + c] = (c0[c] * (b - x) + c1[c] * (x - a)) / (b - a); }

@@ -1,14 +1,10 @@
 package com.bankai.claudechan
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.View
@@ -57,32 +53,5 @@ class FxView(ctx: Context) : View(ctx) {
     companion object {
         private const val LIFE = 1.7f
         private val COLORS = intArrayOf(Color.parseColor("#E8557A"), Color.parseColor("#F58AA5"), Color.parseColor("#E9764F"), Color.parseColor("#F7B3B9"))
-    }
-}
-
-/** 양옆에서 닫히는 커튼. 가로막는 동안 뒤 화면이 안 보이게 함 */
-@SuppressLint("ViewConstructor")
-class CurtainView(ctx: Context) : View(ctx) {
-    /** 0 열림, 1 닫힘 */
-    var shut = 0f
-        set(v) { field = v; invalidate() }
-    private val pt = Paint(Paint.ANTI_ALIAS_FLAG); private val shade = Paint(); private val fold = dp(46).toFloat(); private val m = Matrix()
-    private val cloth = LinearGradient(0f, 0f, fold, 0f, intArrayOf(Color.parseColor("#4A2233"), Color.parseColor("#8A3F57"), Color.parseColor("#A65069"), Color.parseColor("#7A364D"), Color.parseColor("#4A2233")), floatArrayOf(0f, .34f, .52f, .74f, 1f), Shader.TileMode.REPEAT)
-    private var drop: LinearGradient? = null
-    private val hem = Path()
-
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { drop = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0x66000000, 0x00000000, 0x00000000, 0x4D000000), floatArrayOf(0f, .16f, .72f, 1f), Shader.TileMode.CLAMP) }
-
-    override fun onDraw(c: Canvas) {
-        if (shut <= 0f) return
-        val w = width.toFloat(); val h = height.toFloat(); val x = w / 2 * shut + dp(6) * (1 - shut)
-        for (side in 0..1) { // 덜 닫혔을수록 주름이 촘촘함
-            c.save(); if (side == 1) { c.scale(-1f, 1f, w / 2, 0f) }
-            m.setScale(.35f + .65f * shut, 1f); cloth.setLocalMatrix(m); pt.shader = cloth; pt.style = Paint.Style.FILL; c.drawRect(0f, 0f, x, h, pt); c.restore()
-        }
-        // 위쪽 물결 장식
-        val n = (w / dp(92)).toInt().coerceAtLeast(3); val s = w / n; val top = dp(34).toFloat() * (.4f + .6f * shut); hem.rewind(); hem.moveTo(0f, 0f); hem.lineTo(0f, top); for (i in 0 until n) hem.quadTo(s * (i + .5f), top + dp(38), s * (i + 1), top); hem.lineTo(w, 0f); hem.close()
-        pt.shader = null; pt.color = Color.parseColor("#6B2F45"); c.drawPath(hem, pt); pt.style = Paint.Style.STROKE; pt.strokeWidth = dp(3).toFloat(); pt.color = Color.parseColor("#E9B872"); c.drawPath(hem, pt); pt.style = Paint.Style.FILL
-        shade.shader = drop; if (shut > .98f) c.drawRect(0f, 0f, w, h, shade)
     }
 }

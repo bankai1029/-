@@ -232,12 +232,14 @@ void Engine::settle() {
     ox_ = bx_; oy_ = by_; ppm_ = bp_; camD_ = baseD_; camY_ = baseY_; float k = flyK; if (k <= 0) return;
     const float FY = 1.585f, FZ = .075f; auto sc = [&](float D, float z) { return D / std::max(.05f, D - z); };
     float s0 = sc(baseD_, FZ), X0 = bx_, Y0 = by_ + (baseY_ + (FY - baseY_) * s0) * bp_;                // 서 있을 때 얼굴 자리 (왼쪽 아래 기준)
-    float X1, Y1, P1, D1, E1, S = std::min((float)W, H * .60f);
-    if (flown_ == 1) { X1 = W * .5f; Y1 = H * (W > H ? .52f : .475f); P1 = 6.2f * S; D1 = 1.30f; E1 = 1.56f; }
-    else { bool wide = W > H; X1 = W * .5f; Y1 = H * (wide ? .60f : .655f); P1 = wide ? H * .92f : std::min(W * 1.02f, H * .56f); D1 = 3.2f; E1 = 1.42f; }
+    float X1, Y1, P1, D1, E1, S = W > H ? H * .78f : std::min((float)W, H * .60f);
+    if (flown_ == 1) { X1 = W * .5f; Y1 = H * (W > H ? .52f : .475f); P1 = 6.2f * std::min((float)W, H * .60f); D1 = 1.30f; E1 = 1.56f; }
+    else { X1 = W * aimX_; Y1 = H * (1 - aimY_); P1 = 1.70f * S; D1 = 1.90f; E1 = 1.45f; }   // 허벅지까지 보이게 바짝
     float g = std::max(0.f, k), arc = 4 * g * std::max(0.f, 1 - g) * .10f * H;
     ppm_ = bp_ * std::pow(P1 / bp_, k); camD_ = mix(baseD_, D1, sat(k)); camY_ = mix(baseY_, E1, sat(k)); float X = mix(X0, X1, k), Y = mix(Y0, Y1, k) + arc;
-    V3 q = mix(V3{0, FY, FZ}, view(skin(B_Head, {0, FY, FZ})), smooth(.08f, .55f, k)); float s = sc(camD_, q.z);   // 가까워질수록 실제 얼굴 위치에 맞춤
+    // 뽀뽀는 얼굴을 끝까지 따라가고, 가로막기는 버티고 선 자세의 얼굴 자리에 맞춰 둠 (따라가면 몸이 흔들리는 게 안 보임)
+    V3 now = view(skin(B_Head, {0, FY, FZ})); if (flown_ == 2) now = mix(now, V3{.012f, 1.543f, .066f}, .85f);
+    V3 q = mix(V3{0, FY, FZ}, now, smooth(.08f, .55f, k)); float s = sc(camD_, q.z);
     ox_ = X - q.x * s * ppm_; oy_ = Y - (camY_ + (q.y - camY_) * s) * ppm_;
 }
 void Engine::clear() { glViewport(0, 0, W, H); glDisable(GL_SCISSOR_TEST); glClearColor(0, 0, 0, 0); glDepthMask(1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); }

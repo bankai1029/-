@@ -1,6 +1,5 @@
 package com.bankai.claudechan
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
@@ -17,14 +16,15 @@ import android.widget.FrameLayout
 @SuppressLint("ViewConstructor")
 class Big(private val ui: Context, private val stage: Stage, private val small: CharaView, private val add: (View) -> Boolean, private val remove: (View) -> Unit) {
     private val h = Handler(Looper.getMainLooper())
-    val curtain = CurtainView(ui)
     val view = CharaView(ui, stage, stage.big, 2400)
     val fx = FxView(ui)
-    val root = FrameLayout(ui).apply { addView(curtain, FrameLayout.LayoutParams(MATCH, MATCH)); addView(view, FrameLayout.LayoutParams(MATCH, MATCH)); addView(fx, FrameLayout.LayoutParams(MATCH, MATCH)) }
+    val root = FrameLayout(ui).apply { addView(view, FrameLayout.LayoutParams(MATCH, MATCH)); addView(fx, FrameLayout.LayoutParams(MATCH, MATCH)) }
     var bubble: BubbleView? = null
         private set
     private var panel: View? = null
-    private var up = false; private var ready = false; private var shutter: ValueAnimator? = null
+    private var up = false; private var ready = false
+    /** 가로막고 서 있는 자리. 말풍선과 단추를 여기에 맞춘다 */
+    var shield: Shield? = null
     /** 큰 무대를 쓰는 중 */
     val busy get() = up
 
@@ -35,7 +35,8 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
     }
     fun put(footX: Float, footY: Float, m: Float) { if (root.height > 0) view.put(Spot(footX, root.height - footY, m)) }
 
-    fun open(onReady: () -> Unit, onFail: () -> Unit) {
+    /** quick: 작은 창이 비워지기를 기다리지 않고 바로 시작 (급할 때. 처음 0.06초는 제자리에서 움츠리는 동작이라 티가 안 남) */
+    fun open(onReady: () -> Unit, onFail: () -> Unit, quick: Boolean = false) {
         if (up) { onFail(); return }
         up = true; ready = false; view.arrange = { _, _ -> if (ready) null else same() }; stage.big.show = true; stage.rush(1500)
         if (!add(root)) { up = false; stage.big.show = false; onFail(); return }
@@ -43,7 +44,7 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
         view.after(1) { root.postOnAnimation { if (up && !ready) {
             h.removeCallbacks(late); ready = true; stage.main.show = false
             // 작은 창이 비워진 게 화면에 나간 다음에 움직이기 시작해야, 느린 폰에서도 둘로 겹쳐 보이지 않음
-            var went = false; val go = { if (up && !went) { went = true; onReady() } }; small.whenBlank(go); h.postDelayed(go, 300)
+            var went = false; val go = { if (up && !went) { went = true; onReady() } }; if (quick) go() else { small.whenBlank(go); h.postDelayed(go, 300) }
         } } }
     }
 
@@ -57,27 +58,31 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
     /** 바로 치움 */
     fun kill() {
         if (!up) return
-        up = false; ready = false; h.removeCallbacksAndMessages(null); view.forget(); small.forget(); stage.main.show = true; stage.big.show = false; shutter?.cancel(); curtain.shut = 0f; fx.stop(); clear(); remove(root)
+        up = false; ready = false; h.removeCallbacksAndMessages(null); view.forget(); small.forget(); stage.main.show = true; stage.big.show = false; shield = null; fx.stop(); clear(); remove(root)
     }
     private fun clear() { bubble?.let { root.removeView(it) }; bubble = null; panel?.let { root.removeView(it) }; panel = null }
 
-    fun shut(on: Boolean, ms: Long) { shutter?.cancel(); shutter = ValueAnimator.ofFloat(curtain.shut, if (on) 1f else 0f).apply { duration = ms; addUpdateListener { curtain.shut = it.animatedValue as Float }; start() } }
-
     fun say(s: Speech) {
-        val w = root.width; if (w == 0) return; val land = w > root.height
-        val b = bubble ?: BubbleView(ui, ui.dp(260)).also { bubble = it; it.tail = if (land) -1 else 0; it.tailAt = if (land) .5f else .5f; root.addView(it, FrameLayout.LayoutParams(WRAP, WRAP, if (land) Gravity.TOP or Gravity.LEFT else Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
-        b.say(s); b.measure(View.MeasureSpec.makeMeasureSpec(w - ui.dp(32), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
-        (b.layoutParams as FrameLayout.LayoutParams).apply { if (land) { leftMargin = (w * .5f + root.height * .20f).toInt(); topMargin = (root.height * .36f - b.measuredHeight * .5f).toInt().coerceAtLeast(ui.dp(24)) } else topMargin = (root.height * .235f - b.measuredHeight).toInt().coerceAtLeast(ui.dp(52)) }
+        val w = root.width; val hh = root.height; if (w == 0) return; val land = w > hh; val g = shield; val right = g == null || g.x < .55f
+        val b = bubble ?: BubbleView(ui, ui.dp(260)).also { bubble = it; root.addView(it, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.LEFT)) }
+        b.tail = if (land) (if (right) -1 else 1) else 0; b.tailAt = .5f; b.say(s); val un = View.MeasureSpec.UNSPECIFIED; val lim = View.MeasureSpec.makeMeasureSpec(if (land) w * 2 / 5 else w - ui.dp(32), View.MeasureSpec.AT_MOST); b.measure(lim, un)
+        var x: Float; var y: Float
+        if (land) { val hx = g?.side(right) ?: (w * .5f + hh * .20f); x = if (right) hx + ui.dp(4) else hx - ui.dp(4) - b.measuredWidth; y = (g?.y ?: .36f) * hh - b.measuredHeight * .5f }
+        else {
+            x = (g?.x ?: .5f) * w - b.measuredWidth * .5f; y = (g?.top ?: (hh * .235f)) - b.measuredHeight
+            if (g != null && y < ui.dp(34)) { b.tail = 2; b.measure(lim, un); y = g.chin + ui.dp(10) }                    // 머리 위에 자리가 없으면 턱 밑에
+        }
+        (b.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = x.toInt().coerceIn(ui.dp(8), (w - b.measuredWidth - ui.dp(8)).coerceAtLeast(ui.dp(8))); topMargin = y.toInt().coerceAtLeast(ui.dp(if (land) 12 else 34)); if (!land) b.tailAt = (((g?.x ?: .5f) * w - leftMargin) / b.measuredWidth).coerceIn(.15f, .85f) }
         b.alpha = 0f; b.animate().alpha(1f).setDuration(140).start(); b.requestLayout()
     }
     fun hush() { bubble?.let { b -> b.animate().alpha(0f).setDuration(120).start() } }
 
     /** 아래쪽 단추들 */
     fun buttons(l: List<Pair<String, () -> Unit>>) {
-        panel?.let { root.removeView(it) }; val land = root.width > root.height
+        panel?.let { root.removeView(it) }; val land = root.width > root.height; val right = (shield?.x ?: .5f) >= .55f
         val c = ui.col { gravity = Gravity.CENTER_HORIZONTAL; alpha = 0f; translationY = dp(24).toFloat() }
         l.forEachIndexed { i, (t, f) -> val r = ui.dp(24).toFloat(); c.addView(ui.text(t, 15.5f, if (i == 0) C.paper else C.ink, true).apply { gravity = Gravity.CENTER; setPadding(dp(22), 0, dp(22), 0); background = touchable(round(if (i == 0) C.orange else 0xF5FFFCF7.toInt(), r), r, if (i == 0) 0x44FFFFFF else 0x22D8663F); setOnClickListener { f() } }, lp(ui.dp(230), ui.dp(48)) { topMargin = if (i == 0) 0 else ui.dp(9) }) }
-        root.addView(c, FrameLayout.LayoutParams(WRAP, WRAP, if (land) Gravity.CENTER_VERTICAL or Gravity.LEFT else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { if (land) leftMargin = ui.dp(48) else bottomMargin = ui.dp(64) }); panel = c; c.animate().alpha(1f).translationY(0f).setDuration(220).start()
+        root.addView(c, FrameLayout.LayoutParams(WRAP, WRAP, if (land) Gravity.BOTTOM or (if (right) Gravity.RIGHT else Gravity.LEFT) else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { if (land) { leftMargin = ui.dp(44); rightMargin = ui.dp(44); bottomMargin = ui.dp(20) } else bottomMargin = ui.dp(64) }); panel = c; c.animate().alpha(1f).translationY(0f).setDuration(220).start()
     }
     fun noButtons() { panel?.let { c -> panel = null; c.animate().alpha(0f).setDuration(120).withEndAction { root.removeView(c) }.start() } }
 }
