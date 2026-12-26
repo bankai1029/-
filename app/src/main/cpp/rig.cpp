@@ -175,6 +175,25 @@ void Engine::solveArm(const Ctl& c, int s) {
 }
 
 // ───────── 머리카락·치마·재킷 흔들림 ─────────
+// 가슴 앞으로 늘어진 머리카락이 스웨터 속으로 파고들지 않게, 스웨터 앞면의 높낮이와 머리카락이 닿을 점들을 미리 재 둠
+static constexpr float FX = -.16f, FY = 1.26f, FS = .008f;
+float Engine::front(float x, float y) const {
+    float u = clamp((x - FX) / FS, 0, FN - 1.01f), v = clamp((y - FY) / FS, 0, FN - 1.01f); int i = (int)u, j = (int)v; u -= i; v -= j;
+    return (front_[j][i] * (1 - u) + front_[j][i + 1] * u) * (1 - v) + (front_[j + 1][i] * (1 - u) + front_[j + 1][i + 1] * u) * v;
+}
+void Engine::bodyFront() {
+    for (auto& r : front_) for (float& v : r) v = -.03f;
+    auto P = [](const Mesh& m, int i) { V3 v; memcpy(&v, &m.vb[(size_t)i * 32], 12); return v; };
+    for (auto& m : mesh) if (m.name == "Sweater") for (size_t k = 0; k + 2 < m.ib.size(); k += 3) {
+        V3 a = P(m, m.ib[k]), b = P(m, m.ib[k + 1]) - a, c = P(m, m.ib[k + 2]) - a; float d = b.x * c.y - c.x * b.y; if (std::fabs(d) < 1e-9f) continue;
+        auto lo = [](float p, float q, float r) { return std::min(p, std::min(q, r)); }; auto hi = [](float p, float q, float r) { return std::max(p, std::max(q, r)); };
+        int i0 = std::max(0, (int)((a.x + lo(0, b.x, c.x) - FX) / FS)), i1 = std::min(FN - 1, (int)((a.x + hi(0, b.x, c.x) - FX) / FS) + 1), j0 = std::max(0, (int)((a.y + lo(0, b.y, c.y) - FY) / FS)), j1 = std::min(FN - 1, (int)((a.y + hi(0, b.y, c.y) - FY) / FS) + 1);
+        for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) { float x = FX + FS * i - a.x, y = FY + FS * j - a.y, u = (x * c.y - c.x * y) / d, v = (b.x * y - x * b.y) / d; if (u >= 0 && v >= 0 && u + v <= 1) front_[j][i] = std::max(front_[j][i], a.z + u * b.z + v * c.z); } }
+    for (auto& s : sp) if (s.kind == 1) for (auto& m : mesh) if (m.name == "Hair_1") for (int i = 0; i < m.nv; i++) {
+        const uint8_t* q = &m.vb[(size_t)i * 32]; int w = 0; for (int k = 0; k < 4; k++) if (q[24 + k] == s.b) w += q[28 + k]; if (w < 110) continue;
+        V3 p = P(m, i); if (len(p - rest[s.b]) > .018f) s.touch.push_back({p, p.y < 1.48f ? .006f : std::min(.0025f, p.z - front(p.x, p.y))}); } // 팔을 들면 스웨터가 조금 부풀어서 6mm 띄움
+}
+
 void Engine::springs(float dt, V3 acc) {
     int n_ = std::max(1, (int)std::ceil(dt * 60 - .01f)); float h = dt / n_; if (h <= 0) h = 1e-4f;
     V3 fwd = rot(g[B_Chest], {0, 0, 1}); Q yaw = axis({0, 1, 0}, std::atan2(fwd.x, fwd.z)); // 똑바로 섰을 때의 방향
@@ -190,7 +209,12 @@ void Engine::springs(float dt, V3 acc) {
         V3 t = norm(s.tail - P); float cosA = dot(t, dir), lim = std::cos(s.maxA * D2R); if (cosA < lim) { V3 o = t - dir * cosA; float ol = len(o); if (ol > 1e-5f) t = dir * lim + o * (std::sin(s.maxA * D2R) / ol); }
         s.tail = P + t * s.L; V3 rt = rest[s.b] + s.d0; // 쉬는 자세에서의 끝
         if (s.kind == 0) { V3 q = rot(cInv, s.tail - pos[B_Chest]) + rest[B_Chest]; float lim_ = rt.z + .012f + .10f * smooth(1.52f, 1.62f, q.y); if (q.z > lim_) { q.z = lim_; s.tail = pos[B_Chest] + rot(g[B_Chest], q - rest[B_Chest]); } }
-        if (s.kind == 1) { V3 q = rot(cInv, s.tail - pos[B_Chest]) + rest[B_Chest]; float lim_ = rt.z - .012f; if (q.y < 1.50f && q.z < lim_) { q.z = lim_; s.tail = pos[B_Chest] + rot(g[B_Chest], q - rest[B_Chest]); } }
+        if (s.kind == 1) {
+            V3 q = rot(cInv, s.tail - pos[B_Chest]) + rest[B_Chest]; float lim_ = rt.z - .012f; if (q.y < 1.50f && q.z < lim_) { q.z = lim_; s.tail = pos[B_Chest] + rot(g[B_Chest], q - rest[B_Chest]); }
+            for (int r = 0; r < 2; r++) { // 이 가닥의 점들 가운데 가장 깊이 파고든 만큼 앞으로 밀어냄
+                Q u = cInv * fromTo(rot(pq, s.d0), s.tail - P) * pq; V3 o = rot(cInv, P - pos[B_Chest]) + rest[B_Chest]; float push = 0;
+                for (auto& t : s.touch) { V3 d = t.p - rest[s.b], p = o + rot(u, d); float in = front(p.x, p.y) + t.gap - p.z; if (in > 0 && in < .09f) push = std::max(push, in * s.L / len(d)); }
+                if (push < 1e-4f) break; s.tail += rot(g[B_Chest], {0, 0, push}); s.tail = P + norm(s.tail - P) * s.L; } }
         if (s.kind == 3) {
             V3 q = rot(hInv, s.tail - pos[B_Hips]) + rest[B_Hips]; float r = std::hypot(q.x, q.z), r0 = std::hypot(rt.x, rt.z) * .93f; if (r < r0 && r > 1e-4f) { q.x *= r0 / r; q.z *= r0 / r; s.tail = pos[B_Hips] + rot(g[B_Hips], q - rest[B_Hips]); }
             for (int i = 0; i < 2; i++) { V3 A = pos[UL[i]], B = pos[LL[i]], ab = B - A; float tt = sat(dot(s.tail - A, ab) / dot(ab, ab)); V3 c0 = A + ab * tt; float R = mix(.100f, .070f, tt); V3 dd = s.tail - c0; float dl = len(dd); if (dl < R) s.tail = c0 + dd * (R / std::max(dl, 1e-4f)); } }

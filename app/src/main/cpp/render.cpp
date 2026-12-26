@@ -132,7 +132,7 @@ bool Engine::load(const Reader& r) {
     for (int b : {B_Skirt_F1, B_Skirt_FL1, B_Skirt_L1, B_Skirt_BL1, B_Skirt_B1, B_Skirt_BR1, B_Skirt_R1, B_Skirt_FR1}) chain(b, 3.2f, .45f, .10f, 24, 3);
     for (int b : {B_Jacket_B1, B_Jacket_BL1, B_Jacket_FL1, B_Jacket_BR1, B_Jacket_FR1}) chain(b, 2.6f, .40f, .12f, 28, 4);
     for (int b : {B_Strap1_L, B_Strap1_R}) chain(b, 2.2f, .22f, .55f, 60, 5);
-    return true;
+    bodyFront(); return true;
 }
 
 

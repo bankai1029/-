@@ -108,7 +108,8 @@ private:
         struct T { std::vector<uint16_t> i; std::vector<V3> d; }; std::vector<T> t; std::vector<V3> delta;
         unsigned vao = 0, vbo = 0, ibo = 0, dbo = 0; bool on = true;
     };
-    struct Spring { int b, par, next; V3 d0; float L, k, c, hang, maxA; int kind; V3 tail, vel; bool init = false; };
+    struct Touch { V3 p; float gap; };               // 머리카락의 한 점(쉬는 자세)과, 가슴 앞면에서 떨어져 있어야 하는 거리
+    struct Spring { int b, par, next; V3 d0; float L, k, c, hang, maxA; int kind; V3 tail, vel; bool init = false; std::vector<Touch> touch{}; };
     void step(float dt);
     void base(Ctl& c, float dt);
     void action(Ctl& c, int act, float t, float w);
@@ -117,6 +118,8 @@ private:
     void solveArm(const Ctl& c, int s);
     void solveLeg(const Ctl& c, int s);
     void springs(float dt, V3 acc);
+    void bodyFront();
+    float front(float x, float y) const;             // 쉬는 자세에서 스웨터 앞면의 z
     void uploadMorph(const Ctl& c);
     void matrices(float* vp);
     V3 skin(int b, V3 p) const { return pos[b] + rot(g[b], p - rest[b]); }
@@ -128,7 +131,7 @@ private:
 
     Reader rd; std::vector<Mesh> mesh; std::vector<std::string> texName; std::vector<Tex> tex; int maxTex_ = 4096; bool gl = false;
     int parent[BONE_COUNT]; V3 rest[BONE_COUNT], pos[BONE_COUNT]; Q n[BONE_COUNT], g[BONE_COUNT];
-    std::vector<Spring> sp;
+    std::vector<Spring> sp; static constexpr int FN = 41; float front_[FN][FN];
     unsigned prog = 0, quad = 0, btex = 0; int uVP, uTex, uCol, uMode, uGrow, uTint, uEye, qRect, qUV, qA, qMode, uBlush; unsigned qvao = 0;
     int W = 1, H = 1; float ox_ = 0, oy_ = 0, ppm_ = 100; bool shoes_ = true, hidden_ = false; float shoe_ = 1; float tint_[3] = {1, 1, 1}, shadow_ = .28f;
     float camD_ = CAM_, camY_ = EYE_Y_, yaw_ = 0, baseD_ = CAM_, baseY_ = EYE_Y_, bx_ = 0, by_ = 0, bp_ = 100;
