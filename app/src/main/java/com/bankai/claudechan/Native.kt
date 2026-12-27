@@ -17,6 +17,10 @@ object Native {
     @JvmStatic external fun frame(h: Long, w: Int, hh: Int, ox: Float, oy: Float, ppm: Float, dt: Float)
     /** 움직임은 그대로 두고 다른 곳에 한 번 더 그림 */
     @JvmStatic external fun redraw(h: Long, w: Int, hh: Int, ox: Float, oy: Float, ppm: Float)
+    /** 따로 둔 그림에 그려 둠. 못 하면 false */
+    @JvmStatic external fun frameTo(h: Long, w: Int, hh: Int, ox: Float, oy: Float, ppm: Float, dt: Float): Boolean
+    /** 그려 둔 그림에서 왼쪽 아래 (x, y) 부터 sw x sh 만큼을 지금 화면에 옮김 */
+    @JvmStatic external fun paste(h: Long, w: Int, hh: Int, x: Float, y: Float, sw: Float, sh: Float)
     /** 투명하게 지우기만 함 */
     @JvmStatic external fun blank(h: Long, w: Int, hh: Int)
     @JvmStatic external fun cmd(h: Long, op: Int, a: Float, b: Float, c: Float)
@@ -24,9 +28,15 @@ object Native {
     @JvmStatic external fun hit(h: Long, x: Float, y: Float, slack: Float): Int
     @JvmStatic external fun action(h: Long): Int
     @JvmStatic external fun calm(h: Long): Boolean
+    /** 손짓하거나 자세를 바꾸는 중이라, 평소 차지하는 자리 밖으로 몸이 나갈 수 있음 */
+    @JvmStatic external fun stirring(h: Long): Boolean
+    /** 지금 쉬는 자세 번호 (0~3) */
+    @JvmStatic external fun stance(h: Long): Int
+    /** 동작이 몇 초짜리인지 */
+    @JvmStatic external fun duration(act: Int): Float
     /** 교대하려고 돌다가 옆모습이 됨. 이때 다른 사람으로 바꾸면 티가 안 남 */
     @JvmStatic external fun turned(h: Long): Boolean
-    /** 손으로 넘기는 장이 화면을 덮은 정도 (0~1) */
+    /** Gemini 를 여는 장면이 화면을 덮은 정도 (0~1) */
     @JvmStatic external fun covered(h: Long): Float
     /** 지금 동작을 시작한 지 몇 초 */
     @JvmStatic external fun actionTime(h: Long): Float
@@ -69,11 +79,11 @@ object Native {
     @JvmStatic external fun eyeSame(h: Long, a: FloatArray, b: FloatArray): Float
 
     const val LOOK = 1; const val PAT = 2; const val GRAB = 3; const val SHOVE = 4; const val PLAY = 5; const val MOOD = 6
-    const val SLEEP = 7; const val SHOES = 8; const val TINT = 9; const val ENERGY = 10; const val SHADOW = 11; const val HUSH = 12; const val SHOW = 13; const val CAM = 14; const val POSE = 15; const val EDIT = 16; const val FLY = 17; const val AIM = 18; const val HEAT = 19; const val REVEAL = 20
+    const val SLEEP = 7; const val SHOES = 8; const val TINT = 9; const val ENERGY = 10; const val SHADOW = 11; const val HUSH = 12; const val SHOW = 13; const val CAM = 14; const val POSE = 15; const val EDIT = 16; const val FLY = 17; const val AIM = 18; const val HEAT = 19; const val REVEAL = 20; const val NUDGE = 21
 }
 
 /** Native.FLY 로 튀어나올 때의 모습 */
-object Fly { const val HOME = 0f; const val KISS = 1f; const val BLOCK = 2f; const val SWIPE = 3f }
+object Fly { const val HOME = 0f; const val KISS = 1f; const val BLOCK = 2f }
 
 /** engine.h 의 Touched 와 같은 순서 */
 object Part {
@@ -88,12 +98,12 @@ object Act {
     const val POKE_L = 17; const val POKE_R = 18; const val POKE_BELLY = 19; const val REFUSE = 20; const val HOP = 21; const val COLD = 22; const val HOT = 23; const val TIRED = 24
     const val LAND = 25; const val LOOK_AROUND = 26; const val HANDSHAKE = 27; const val SALUTE = 28; const val STUMBLE = 29
     const val KISS = 30; const val BLOCK = 31; const val PEEK = 32; const val BLOWKISS = 33; const val CHEEKS = 34; const val POUT = 35; const val HEART = 36; const val HUG = 37
-    const val SNAP = 38; const val TOSS = 39; const val CONNECT = 40; const val TWOFINGER = 41; const val SHRUG = 42; const val FLIPHAIR = 43; const val GLARE = 44; const val POINT = 45; const val SWIPE = 46; const val TURN_OUT = 47; const val TURN_IN = 48
+    const val SNAP = 38; const val TOSS = 39; const val CONNECT = 40; const val TWOFINGER = 41; const val SHRUG = 42; const val FLIPHAIR = 43; const val GLARE = 44; const val POINT = 45; const val FALL = 46; const val TURN_OUT = 47; const val TURN_IN = 48
 
     /** Gemini 가 고를 수 있는 동작 이름 */
     fun byName(w: Who) = if (w == Who.GEM) GEM else CLAUDE
     private val GEM = mapOf("snap" to SNAP, "toss" to TOSS, "connect" to CONNECT, "two_fingers" to TWOFINGER, "shrug" to SHRUG, "flip_hair" to FLIPHAIR, "glare" to GLARE, "point" to POINT, "wave" to WAVE, "nod" to NOD, "shake" to SHAKE,
-        "lecture" to LECTURE, "think" to THINK, "cough" to COUGH, "startle" to STARTLE, "annoyed" to ANNOYED, "yawn" to YAWN, "stretch" to STRETCH, "present" to PRESENT, "cold" to COLD, "hot" to HOT, "tired" to TIRED, "hairpin" to HAIRPIN)
+        "lecture" to LECTURE, "think" to THINK, "cough" to COUGH, "annoyed" to ANNOYED, "yawn" to YAWN, "stretch" to STRETCH, "present" to PRESENT, "cold" to COLD, "hot" to HOT, "watch" to WATCH, "hairpin" to HAIRPIN)
     private val CLAUDE = mapOf("wave" to WAVE, "nod" to NOD, "shake" to SHAKE, "bow" to BOW, "lecture" to LECTURE, "think" to THINK, "cough" to COUGH, "startle" to STARTLE, "shy" to SHY,
         "annoyed" to ANNOYED, "yawn" to YAWN, "stretch" to STRETCH, "present" to PRESENT, "cheer" to CHEER, "cold" to COLD, "hot" to HOT, "tired" to TIRED, "salute" to SALUTE, "hairpin" to HAIRPIN,
         "blowkiss" to BLOWKISS, "cheeks" to CHEEKS, "pout" to POUT, "heart" to HEART, "hug" to HUG)

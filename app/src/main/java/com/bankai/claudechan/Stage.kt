@@ -28,6 +28,8 @@ class Pane(show: Boolean) {
     @Volatile var at = Spot(0f, 0f, 100f)
     /** 끄면 투명하게 비워 둠 */
     @Volatile var show = show
+    /** 얇은 창이면, 작은 창 그림에서 이 조각이 차지하는 자리: 왼쪽, 아래, 폭, 높이 (그리는 px) */
+    @Volatile var cut: FloatArray? = null
 }
 
 /**
@@ -52,6 +54,14 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
 
     val main = Pane(true)
     val big = Pane(false)
+    /** 가만히 서 있을 때 main 대신 쓰는 얇은 창 세 장 (머리, 윗몸, 다리). main 과 같은 그림을 한 번만 그려서 나눠 붙인다 */
+    val slices = List(3) { Pane(false) }
+    /** 손짓을 시작하면 true, 다 끝나고 잠깐 가만히 있으면 false. 그리기 스레드에서 불림 */
+    @Volatile var onStir: ((Boolean) -> Unit)? = null
+    private var stirred = true; private var restAt = 0L
+    /** 이 폰에서는 얇은 창에 나눠 그릴 수 없음 */
+    @Volatile var thinFailed = false
+        private set
 
     @Volatile var fps = 30
     @Volatile var calmFps = 20
@@ -105,7 +115,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
         val m = Handler(android.os.Looper.getMainLooper())
         h.post {
             if (guest == 0L) { m.post(done); return@post }
-            val spin = glOk && ticking && main.show && !big.show
+            val spin = glOk && ticking && (main.show || slices.any { it.show }) && !big.show
             val change = {
                 val old = nat; if (glOk) Native.glFree(old); synchronized(lock) { nat = guest }; Native.destroy(old); who = guestWho; val ready = glOk && guestGl; if (glOk && !ready) glOk = false; guest = 0L; guestGl = false
                 dress(nat); if (spin) Native.cmd(nat, Native.PLAY, Act.TURN_IN.toFloat(), 1f, 0f); if (ready) onReady?.invoke(nat); m.post(done); Unit
@@ -119,7 +129,9 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     fun cmd(op: Int, a: Float = 0f, b: Float = 0f, c: Float = 0f) = run { Native.cmd(it, op, a, b, c) }
     /** 몸에 딱 맞는 작은 창에 있음: 머리 위로 팔을 쭉 뻗는 기지개는 하품으로 바꿈 */
     var snug = false
-    fun play(act: Int, speed: Float = 1f) = cmd(Native.PLAY, (if (snug && act == Act.STRETCH) Act.YAWN else act).toFloat(), speed)
+    fun play(act: Int, speed: Float = 1f) { if (act != Act.NONE) rush((Native.duration(act).coerceAtMost(4f) * 1000).toLong() + 700); cmd(Native.PLAY, (if (snug && act == Act.STRETCH) Act.YAWN else act).toFloat(), speed) }   // 손짓하는 동안엔 60프레임
+    /** 콕 찔린 몸이 밀렸다가 돌아옴. x: 닿은 자리(뷰 기준 px) */
+    fun nudge(part: Int, x: Float) { rush(1100); cmd(Native.NUDGE, part.toFloat(), x) }
     fun mood(m: Int, strength: Float, sec: Float) = cmd(Native.MOOD, m.toFloat(), strength, sec)
     /** 가로막을 때 설 자리와 표정 */
     fun aim(s: Shield, hot: Boolean) { cmd(Native.AIM, s.x, s.y, s.raise); cmd(Native.HEAT, if (hot) 1f else 0f) }
@@ -132,6 +144,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     fun landed(f: () -> Unit) { val m = Handler(android.os.Looper.getMainLooper()); val end = System.nanoTime() + 2_500_000_000L; h.post(object : Runnable { override fun run() { if (glOk && visible && Native.flying(nat) && System.nanoTime() < end) h.postDelayed(this, 12) else m.post(f) } }) }
 
     fun hit(x: Float, y: Float, slack: Float = 0f): Int = synchronized(lock) { if (nat != 0L) Native.hit(nat, x, y, slack) else 0 }
+    fun stance(): Int = synchronized(lock) { if (nat != 0L) Native.stance(nat) else 0 }
     fun action(): Int = synchronized(lock) { if (nat != 0L) Native.action(nat) else 0 }
     /** 머리의 화면 위치 x, y 와 반지름(px, 왼쪽 위 기준) */
     fun head(): FloatArray = FloatArray(3).also { o -> synchronized(lock) { if (nat != 0L) Native.head(nat, o) } }
@@ -153,7 +166,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     fun release() {
         val done = CountDownLatch(1)
         h.post {
-            visible = false; main.surf = null; big.surf = null
+            visible = false; main.surf = null; big.surf = null; slices.forEach { it.surf = null }
             if (glOk) { egl?.pbuffer(); Native.glFree(nat); glOk = false; if (guestGl) Native.glFree(guest) }
             egl?.close(); egl = null; guestGl = false; drop(); leaving = null
             synchronized(lock) { if (nat != 0L) Native.destroy(nat); nat = 0L }
@@ -181,6 +194,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
                 last = ns
                 if (!drawOnce(dt)) { ticking = false; last = 0L; leaving?.let { leaving = null; it() }; return }
                 leaving?.let { if (!glOk || Native.turned(nat) || ns > leaveBy) { leaving = null; it() } }
+                onStir?.let { f -> if (Native.stirring(nat)) { restAt = 0L; if (!stirred) { stirred = true; f(true) } } else { if (restAt == 0L) restAt = ns; if (stirred && ns - restAt > 450_000_000L) { stirred = false; f(false) } } }
             }
             val wait = (last + step - System.nanoTime()) / 1_000_000L - 7
             Choreographer.getInstance().postFrameCallbackDelayed(this, wait.coerceAtLeast(0))
@@ -196,15 +210,19 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
                 onReady?.invoke(nat)
                 waiting.forEach { it(nat) }; waiting.clear()
             }
-            var a = p.at; Native.frame(nat, p.w, p.h, a.x, a.y, a.ppm, dt); p.clean = false
-            if (!p.show) Native.blank(nat, p.w, p.h)
-            var ok = e.swap(s)
-            // 자리를 넘겨주는 동안엔 두 곳에 똑같이 그리고, 비워 둘 곳은 한 번만 지움
-            val q = if (p === big) main else big; val z = q.surf
-            if (ok && z != null && z.isValid && q.w > 0 && (q.show || !q.clean) && e.attach(z)) {
-                a = q.at; if (q.show) Native.redraw(nat, q.w, q.h, a.x, a.y, a.ppm) else Native.blank(nat, q.w, q.h)
-                q.clean = !q.show; ok = e.swap(z)
+            var a = p.at; var ok = true; val thin = if (p === main) slices.filter { it.show && it.surf?.isValid == true && it.w > 0 } else emptyList()
+            // 비워 둘 곳은 한 번만 지움
+            fun rest(q: Pane) { val z = q.surf; if (ok && z != null && z.isValid && q.w > 0 && !q.show && !q.clean && e.attach(z)) { Native.blank(nat, q.w, q.h); q.clean = true; ok = e.swap(z) } }
+            if (thin.isNotEmpty() && e.attach(thin[0].surf!!) && Native.frameTo(nat, p.w, p.h, a.x, a.y, a.ppm, dt)) { // 한 번 그려서 얇은 창들에 나눠 붙임. 큰 창과 자리를 넘겨주는 동안엔 양쪽 다
+                for (q in thin) { val c = q.cut ?: continue; if (ok && e.attach(q.surf!!)) { Native.paste(nat, q.w, q.h, c[0], c[1], c[2], c[3]); q.clean = false; ok = e.swap(q.surf!!) } }
+                if (ok && p.show && e.attach(s)) { Native.paste(nat, p.w, p.h, 0f, 0f, p.w.toFloat(), p.h.toFloat()); p.clean = false; ok = e.swap(s) } else rest(p)
+            } else {
+                if (thin.isNotEmpty()) { thinFailed = true; stirred = true; onStir?.invoke(true); e.attach(s) }; Native.frame(nat, p.w, p.h, a.x, a.y, a.ppm, dt); p.clean = !p.show; if (!p.show) Native.blank(nat, p.w, p.h); ok = e.swap(s)
+                // 자리를 넘겨주는 동안엔 두 곳에 똑같이 그림
+                val q = if (p === big) main else big; val z = q.surf
+                if (q.show) { if (ok && z != null && z.isValid && q.w > 0 && e.attach(z)) { a = q.at; Native.redraw(nat, q.w, q.h, a.x, a.y, a.ppm); q.clean = false; ok = e.swap(z) } } else rest(q)
             }
+            slices.forEach { rest(it) }
             if (!ok) { glOk = false; guestGl = false; e.close(); egl = null } // GPU 가 초기화된 경우: 처음부터 다시
             return true
         } catch (t: Throwable) {

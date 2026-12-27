@@ -37,7 +37,7 @@ class Prefs(c: Context) {
     var hideLand: Boolean get() = sp.getBoolean("hideLand", false); set(v) = put { putBoolean("hideLand", v) }
     /** Claude 를 열 때 뽀뽀 */
     var kiss: Boolean get() = sp.getBoolean("kiss", true); set(v) = put { putBoolean("kiss", v) }
-    /** Gemini 를 열 때 화면 넘기기 */
+    /** Gemini 를 열 때 터널로 떨어지는 장면 */
     var swipe: Boolean get() = sp.getBoolean("swipe", true); set(v) = put { putBoolean("swipe", v) }
     /** 지금 나와 있는 사람이 자기 앱을 열 때 화면까지 튀어나오는지 */
     val leap: Boolean get() = if (who == Who.GEM) swipe else kiss

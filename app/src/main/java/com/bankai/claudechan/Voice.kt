@@ -40,8 +40,6 @@ abstract class Voice {
     // ───────── 조사와 이름 ─────────
     protected fun batchim(s: String): Boolean { val c = s.lastOrNull() ?: return false; return if (c in '가'..'힣') (c - '가') % 28 != 0 else c in "013678lmnrLMNR" }
     protected fun be(s: String) = s + if (batchim(s)) "이에요" else "예요"
-    /** 반말로 "~이야" */
-    protected fun ya(s: String) = s + if (batchim(s)) "이야" else "야"
     protected fun topic(s: String) = s + if (batchim(s)) "은" else "는"
     /** 설정에 적어 둔 이름으로 부름. 안 적었으면 부르지 않음 */
     protected fun call(nick: String, chance: Float = 1f, tail: String = "~") = if (nick.isEmpty() || Random.nextFloat() >= chance) "" else "$nick$tail "
@@ -87,7 +85,7 @@ abstract class Voice {
     // ───────── 기능 ─────────
     /** 자기 앱을 열 때 */
     abstract fun openHome(): Line
-    /** 자기 앱을 열어 주고 제자리로 돌아온 뒤 (클로드짱은 뽀뽀, 제미짱은 화면 넘기기) */
+    /** 자기 앱을 열어 주고 제자리로 돌아온 뒤 (클로드짱은 뽀뽀, 제미짱은 터널) */
     abstract fun kissed(): Line
     abstract fun noHome(): Line
     /** 상대방의 앱을 열어 달라고 할 때 */

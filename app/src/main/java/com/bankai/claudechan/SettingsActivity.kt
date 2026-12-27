@@ -74,7 +74,7 @@ class SettingsActivity : Activity() {
             val at = p.place(false); val sub = text(name(at.size), 14f, C.sub); val r = line("크기", null, sub, null); r.orientation = LinearLayout.VERTICAL
             r.removeAllViews(); r.addView(row { addView(text("크기", 15.5f), lp(0, WRAP, 1f)); addView(sub) }, lp(MATCH, WRAP)); r.addView(text("두 손가락으로 벌리거나 오므려도 돼요. 가로 화면의 자리와 크기는 따로 기억해요.", 13f, C.sub), lp(MATCH, WRAP) { topMargin = dp(3) })
             r.addView(SeekBar(this).apply { max = (FloatService.LARGEST - FloatService.SMALLEST) / 10; progress = (at.size - FloatService.SMALLEST) / 10; progressTintList = ColorStateList.valueOf(C.accent); thumbTintList = ColorStateList.valueOf(C.accent); contentDescription = "크기"; setPadding(dp(10), dp(12), dp(10), dp(8)); setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar, v: Int, u: Boolean) { if (u) { val n = FloatService.SMALLEST + v * 10; val q = p.place(false); p.place(false, Prefs.Place(q.x, q.y, n)); sub.text = name(n); changed() } }; override fun onStartTrackingTouch(s: SeekBar) {}; override fun onStopTrackingTouch(s: SeekBar) {} }) }, lp(MATCH, WRAP))
-            if (w == Who.GEM) toggle("Gemini 열 때 화면 넘기기", "화면 앞까지 와서 손으로 쓱 넘기면 Gemini가 나와요", p.swipe) { p.swipe = it } else toggle("Claude 열 때 뽀뽀", "화면까지 튀어나와서 한 번 하고 열어 줘요", p.kiss) { p.kiss = it }
+            if (w == Who.GEM) toggle("Gemini 열 때 터널로 떨어지기", "화면을 밀치면 터널을 지나 Gemini가 나와요. 끄면 바로 열려요", p.swipe) { p.swipe = it } else toggle("Claude 열 때 뽀뽀", "화면까지 튀어나와서 한 번 하고 열어 줘요", p.kiss) { p.kiss = it }
             choice("먼저 말 걸기", "충전, 배터리 부족 같은 알림도 여기에 따라요", listOf("안 함", "가끔", "자주"), p.chatty) { p.chatty = it }
             toggle("가로 화면에서 숨기기", "켜 두지 않아도 가로 화면에서는 먼저 말을 걸지 않아요", p.hideLand) { p.hideLand = it; changed() }
             toggle("폰을 켜면 자동으로 띄우기", null, p.boot) { p.boot = it }
@@ -85,7 +85,7 @@ class SettingsActivity : Activity() {
                 val on = FloatService.inst?.watch?.on == true; val hid = on && p.tucked
                 nav(if (hid) "숨어 있어서 안 보는 중" else if (on) "화면을 같이 보는 중" else "지금은 눈을 감고 있어요", if (hid) "구석의 눈동자를 눌러 다시 부르면 이어서 지켜볼게요" else if (on) "야한 장면이 나오는지 지켜보고 있어요" else "화면을 잠그거나 폰을 껐다 켜면 다시 켜야 해요", if (on) "끄기" else "켜기") { if (on) { FloatService.inst?.closeEyes(false); build() } else openEyes() }
                 choice("눈치", "사진은 둔하게면 노골적인 것만, 보통이면 수영복이나 속옷 차림까지, 예민하게면 살짝만 야해도 알아채요. 만화와 애니 그림은 노골적인 것 위주로 봐요", listOf("둔하게", "보통", "예민하게"), p.sense) { p.sense = it; changed() }
-                if (p.guard == 2) nav("가로막기 미리 보기", if (w == Who.GEM) "차갑게 노려보는 표정과 당황한 표정이 번갈아 나와요" else "질투하는 표정과 부끄러워하는 표정이 번갈아 나와요") { needFloat { FloatService.inst?.previewBlock() } }
+                if (p.guard == 2) nav("가로막기 미리 보기", if (w == Who.GEM) "차갑게 노려봐요. 노골적인 장면이면 볼도 붉어져요" else "질투하는 표정과 부끄러워하는 표정이 번갈아 나와요") { needFloat { FloatService.inst?.previewBlock() } }
                 val known = FloatService.inst?.watch?.known ?: Known(this); if (known.size > 0) nav("오해라고 알려 준 그림들", "그림은 남기지 않고 특징만 숫자로 적어 뒀어요. 비슷한 그림은 막지 않아요", "지우기") { known.clear(); build() }
             }
             toggle("켠 앱을 알아보고 한마디", "앱 이름만 이 폰 안에서 읽어요. 은행처럼 모르는 앱에서는 조용히 있어요", p.apptalk && Front.allowed(this)) { on -> if (!on) p.apptalk = false else if (Front.allowed(this)) p.apptalk = true else { wantUsage = true; usageSheet(); build() } }

@@ -15,7 +15,17 @@ import android.widget.FrameLayout
  * 작은 창과 똑같은 자리에 먼저 그린 다음 작은 창을 비우기 때문에 옮겨 가는 티가 나지 않는다.
  */
 @SuppressLint("ViewConstructor")
-class Big(private val ui: Context, private val stage: Stage, private val small: CharaView, private val add: (View) -> Boolean, private val remove: (View) -> Unit) {
+class Big(private val ui: Context, private val stage: Stage, private val small: Small, private val add: (View) -> Boolean, private val remove: (View) -> Unit) {
+    /** 평소에 그리는 작은 창들 (네모난 창 하나, 또는 얇은 창 세 장) */
+    interface Small {
+        val view: CharaView
+        /** 발이 있는 화면 위치(왼쪽 위 기준 px)와 1m 당 px */
+        fun foot(): Spot
+        /** 비움. 비워진 게 화면에 나가면 go */
+        fun hide(go: () -> Unit)
+        /** 다시 그림 */
+        fun show()
+    }
     private val h = Handler(Looper.getMainLooper())
     val view = CharaView(ui, stage, stage.big, 2400)
     val fx = FxView(ui)
@@ -33,10 +43,7 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
     val busy get() = up
 
     /** 작은 창에서 그려지던 바로 그 자리 */
-    private fun same(): Spot? {
-        val a = IntArray(2); val b = IntArray(2); small.getLocationOnScreen(a); root.getLocationOnScreen(b); val s = small.pane.at; if (root.height == 0) return null
-        return Spot(a[0] - b[0] + s.x, root.height - (a[1] - b[1] + small.height - s.y), s.ppm)
-    }
+    private fun same(): Spot? { val b = IntArray(2); root.getLocationOnScreen(b); val s = small.foot(); return if (root.height == 0) null else Spot(s.x - b[0], root.height - (s.y - b[1]), s.ppm) }
     fun put(footX: Float, footY: Float, m: Float) { if (root.height > 0) view.put(Spot(footX, root.height - footY, m)) }
 
     /** quick: 작은 창이 비워지기를 기다리지 않고 바로 시작 (급할 때. 처음 0.06초는 제자리에서 움츠리는 동작이라 티가 안 남) */
@@ -46,9 +53,9 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
         if (!add(root)) { up = false; stage.big.show = false; onFail(); return }
         val late = Runnable { if (me == turn && !ready) { kill(); onFail() } }; h.postDelayed(late, 1500)
         view.after(1) { next { if (me == turn && !ready) {
-            h.removeCallbacks(late); ready = true; stage.main.show = false
+            h.removeCallbacks(late); ready = true
             // 작은 창이 비워진 게 화면에 나간 다음에 움직이기 시작해야, 느린 폰에서도 둘로 겹쳐 보이지 않음
-            var went = false; val go = { if (me == turn && !went) { went = true; onReady() } }; if (quick) go() else { small.whenBlank(go); h.postDelayed(go, 300) }
+            var went = false; val go = { if (me == turn && !went) { went = true; onReady() } }; small.hide { if (!quick) go() }; if (quick) go() else h.postDelayed(go, 300)
         } } }
     }
 
@@ -56,7 +63,7 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
     fun close(done: () -> Unit) {
         if (!up) { done(); return }
         val me = turn; val end = { if (me == turn) { kill(); done() } }
-        small.post { if (me == turn) { stage.main.show = true; stage.rush(600); small.after(2) { next { end() } } } }; h.postDelayed({ end() }, 1200)
+        small.view.post { if (me == turn) { small.show(); stage.rush(600); small.view.after(2) { next { end() } } } }; h.postDelayed({ end() }, 1200)
     }
     /** 다음 프레임에. 뷰에 맡기면, 이미 치운 뷰는 다시 붙을 때까지 미뤄 두었다가 엉뚱한 때에 실행함 */
     private fun next(f: () -> Unit) { Choreographer.getInstance().postFrameCallback { f() } }
@@ -64,7 +71,7 @@ class Big(private val ui: Context, private val stage: Stage, private val small: 
     /** 바로 치움 */
     fun kill() {
         if (!up) return
-        turn++; up = false; ready = false; h.removeCallbacksAndMessages(null); view.forget(); small.forget(); stage.main.show = true; stage.big.show = false; shield = null; fx.stop(); clear(); remove(root)
+        turn++; up = false; ready = false; h.removeCallbacksAndMessages(null); view.forget(); small.view.forget(); small.show(); stage.big.show = false; shield = null; fx.stop(); clear(); remove(root)
     }
     private fun clear() { bubble?.let { root.removeView(it) }; bubble = null; panel?.let { root.removeView(it) }; panel = null }
 

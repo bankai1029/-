@@ -25,8 +25,8 @@ interface Body {
     fun leaveFor(open: () -> Unit) = open()
     /** 화면 앞까지 튀어나와 뽀뽀하고, 입술이 닿은 다음 then 을 실행 */
     fun kiss(then: () -> Unit) = then()
-    /** 화면 앞까지 와서 손으로 화면을 옆으로 쓱 넘기고, 다 덮은 다음 then 을 실행 */
-    fun swipe(then: () -> Unit) = then()
+    /** 가까이 와서 화면을 밀치면 터널 속으로 떨어짐. 화면을 다 덮은 다음 then 을 실행 */
+    fun fall(then: () -> Unit) = then()
     /** 다른 사람으로 바뀐 직후(아직 돌면서 들어오는 중). 색과 이름을 새로 맞춤 */
     fun changed() {}
     fun needKey() {}
@@ -167,7 +167,7 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
         if (p.leap && place != Place.WALL && has) { goHome(); return }
         val l = if (has) Lines.openHome() else Lines.noHome(); say(l); h.postDelayed({ if (on) goHome() }, if (has) 1500 else Speech(l.text).ms + 500)
     }
-    private fun goHome() { val w = p.who; val go = { b.leaveFor { Launch.home(b.ctx, w) } }; if (!p.leap || place == Place.WALL) go() else if (w == Who.GEM) b.swipe(if (place == Place.FLOAT) ({ Launch.door(b.ctx, w) }) else go) else b.kiss(go) }
+    private fun goHome() { val w = p.who; val go = { b.leaveFor { Launch.home(b.ctx, w) } }; if (!p.leap || place == Place.WALL) go() else if (w == Who.GEM) b.fall(if (place == Place.FLOAT) ({ Launch.door(b.ctx, w) }) else go) else b.kiss(go) }
 
     /** 다른 사람과 교대. 인사하는 동안 새 사람을 불러 두고, 빙글 돌면서 바뀐다. talk: 나가는 인사를 할지 */
     fun trade(to: Who = p.who.other, talk: Boolean = true) {
@@ -195,7 +195,7 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     /** 교대하느라 바쁜 중 */
     val swapping get() = trading
 
-    /** 자기 앱을 열어 주고(뽀뽀나 화면 넘기기) 제자리로 돌아온 뒤 */
+    /** 자기 앱을 열어 주고(뽀뽀나 터널) 제자리로 돌아온 뒤 */
     fun kissed() { touched = now; if (on && Random.nextInt(5) < 3) say(Lines.kissed()) }
     fun resized(bigger: Boolean?) { touched = now; if (on && !asking && bigger != null && Random.nextInt(5) < 2) say(Lines.resized(bigger)) }
     fun blush() { if (on && !asking) { wake(); buzz(14); say(Lines.blush()) } }

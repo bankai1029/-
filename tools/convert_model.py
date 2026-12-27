@@ -68,6 +68,47 @@ def smooth_normals(P, I):
     r = acc_[inv]; return r / np.maximum(np.linalg.norm(r, axis=1, keepdims=True), 1e-20)
 
 
+# ───────── 멀리서(작게) 보일 때 쓰는 가벼운 모양 ─────────
+# 점은 그대로 두고 삼각형만 합쳐서 줄인다. 원래 모양에서 벗어나는 거리(m)를 단계마다 정해 두고, 앱은 화면에서 1픽셀이 안 되는 단계를 골라 씀
+STEPS = [.0006, .0012, .0019, .0030, .0045]
+THIN = {"Skirt": 2.6, "Outline_2": 2.0, "Outline_1": 1.5}      # 얇은 끈이나 겹친 천이 있어서 조금만 어긋나도 티가 나는 것들은 차이를 더 크게 침
+def _mo():
+    import ctypes as C, meshoptimizer                   # pip install meshoptimizer
+    from meshoptimizer import simplifier, optimizer
+    P, Z = C.c_void_p, C.c_size_t; f = simplifier.lib.meshopt_simplifyWithAttributes; f.restype = Z; f.argtypes = [P, P, Z, P, Z, Z, P, Z, P, Z, P, Z, C.c_float, C.c_uint, P]
+    c = optimizer.lib.meshopt_optimizeVertexCache; c.restype = None; c.argtypes = [P, P, Z, Z]; return f, c, meshoptimizer.SIMPLIFY_ERROR_ABSOLUTE | meshoptimizer.SIMPLIFY_PRUNE
+
+def cached(I, V):                                       # 그래픽 칩이 같은 점을 다시 계산하지 않게 순서를 바꿈
+    I = np.ascontiguousarray(I, np.uint32); o = np.zeros_like(I); _mo()[1](o.ctypes.data, I.ctypes.data, len(I), V); return o
+
+def strings(P, I):                                      # 끈처럼 가늘고 긴 조각의 점들. 작게 볼 때 통째로 사라지기 쉬워서 줄이지 않음
+    from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components, dijkstra
+    _, w = np.unique(np.round(P, 5), axis=0, return_inverse=True); w = w.reshape(-1); T = w[I].reshape(-1, 3); Q = np.zeros((w.max() + 1, 3)); Q[w] = P
+    e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); G = coo_matrix((np.linalg.norm(Q[e[:, 0]] - Q[e[:, 1]], axis=1) + 1e-7, (e[:, 0], e[:, 1])), shape=(len(Q),) * 2).tocsr(); G = G.maximum(G.T); n, c = connected_components(G, False)
+    A = np.bincount(c[T[:, 0]], .5 * np.linalg.norm(np.cross(Q[T[:, 1]] - Q[T[:, 0]], Q[T[:, 2]] - Q[T[:, 0]]), axis=1), n); far = lambda i: np.where(np.isinf(d := dijkstra(G, indices=i)), -1, d); thin = np.zeros(n, bool)
+    for k in range(n):
+        if A[k] > .0002: L = far(int(far(int(np.argmax(c == k))).argmax())).max(); thin[k] = L > .10 and A[k] / L < (.012 if (c[T[:, 0]] == k).sum() > 80 else .045)     # 납작한 끈은 옆에서 보면 아주 얇음
+    return thin[c][w]
+
+def lods(q):
+    if len(q["I"]) < 4500: return []                   # 1500개도 안 되는 작은 것은 줄여 봐야 이득이 없음
+    simplify, _, opt = _mo(); P = q["P"]; V = len(P); n = len(q["I"]) - q["tail"]; I = np.ascontiguousarray(q["I"][:n], np.uint32); T = I.reshape(-1, 3); a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]; u = q["uv"][T].astype(float); e1, e2 = u[:, 1] - u[:, 0], u[:, 2] - u[:, 0]
+    A3 = np.linalg.norm(np.cross(b - a, c - a), axis=1).sum(); A2 = np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum(); R = np.random.default_rng(3).normal(size=(256, 6)); R /= np.linalg.norm(R, axis=1, keepdims=True)
+    at = [q["N"], (R[q["j"]] * (q["w"] / 255.)[:, :, None]).sum(1)]; w = [.0016] * 3 + [.010] * 6                          # 빛 받는 방향과 따라 움직이는 뼈가 다른 점은 덜 합침
+    if q["tex"] >= 0 and A2 > 1e-9: at.append(q["uv"]); w += [.30 * np.sqrt(A3 / A2)] * 2                                 # 그림이 밀리지 않게
+    at = np.ascontiguousarray(np.concatenate(at, 1), np.float32); w = np.array(w, np.float32); Pf = np.ascontiguousarray(P, np.float32); move = np.zeros(V)
+    for ix, dp in q["tg"]: move[ix] = np.maximum(move[ix], np.linalg.norm(dp, axis=1))
+    keep = np.zeros(V, bool) if q["name"].startswith(("Hair", "Outline")) else strings(P, I)
+    if keep.any(): print("  끈", q["name"], int(keep[T].all(1).sum()), "개는 그대로")
+    r = []; last = n
+    for e in STEPS:
+        lock = np.ascontiguousarray((move > max(.0004, e * .5)) | keep, np.uint8); o = np.zeros(n, np.uint32); re = np.zeros(1, np.float32)              # 표정으로 움직이는 점은 남김
+        k = simplify(o.ctypes.data, I.ctypes.data, n, Pf.ctypes.data, V, 12, at.ctypes.data, at.shape[1] * 4, w.ctypes.data, len(w), lock.ctypes.data, 0, e, opt, re.ctypes.data)
+        if k < 3 or k > last * .93: continue
+        r.append((e * THIN.get(q["name"], 1), np.concatenate([cached(o[:k], V), q["I"][n:].astype(np.uint32)]))); last = k
+    return r
+
+
 def convert(g, names, out):
     J, B, N = g.J, g.B, g.N; own = OWN.get(os.path.basename(os.path.normpath(out)), {}); os.makedirs(out, exist_ok=True)
     for f in os.listdir(out): os.remove(os.path.join(out, f))
@@ -108,7 +149,8 @@ def convert(g, names, out):
         meshes.append(dict(name=nm, P=P, N=nr, uv=uv, j=jt, w=w8, I=I, col=col, fl=fl, tex=t, tg=tg, tail=ex.get("brow", 0)))   # brow: 끝에 모아 둔 눈썹·속눈썹의 점 개수
     meshes.sort(key=lambda q: (q["fl"] & 2, q["fl"] & 8, ORDER.get(q["name"], 20)))
 
-    o = bytearray(b"CCH2"); o += struct.pack("<4I", len(bones), len(texs), len(meshes), len(MORPHS))
+    for q in meshes: n = len(q["I"]) - q["tail"]; q["lod"] = lods(q); q["I"] = np.concatenate([cached(q["I"][:n], len(q["P"])).astype(np.int64), q["I"][n:]])
+    o = bytearray(b"CCH3"); o += struct.pack("<4I", len(bones), len(texs), len(meshes), len(MORPHS))
     for p, r in bones: o += struct.pack("<i3f", p, *r)
     S = lambda s: struct.pack("<B", len(s.encode())) + s.encode()
     for nm, _ in texs: o += S(nm)
@@ -119,10 +161,12 @@ def convert(g, names, out):
         vb["p"] = q["P"]; vb["n"][:, :3] = np.clip(np.round(q["N"] * 127), -127, 127); vb["uv"] = q["uv"]; vb["j"] = q["j"]; vb["w"] = q["w"]
         o += vb.tobytes() + q["I"].astype("<u2").tobytes() + struct.pack("<I", len(q["tg"]))
         for ix, dp in q["tg"]: o += struct.pack("<I", len(ix)) + ix.astype("<u2").tobytes() + dp.astype("<f4").tobytes()
+        o += struct.pack("<I", len(q["lod"]))
+        for e, I in q["lod"]: o += struct.pack("<fI", e, len(I)) + I.astype("<u2").tobytes()
     open(os.path.join(out, "model.bin"), "wb").write(o)
     print(os.path.basename(out), "bones", sum(n in at for n in names), "tex", [(a, len(b)) for a, b in texs])
     for q in meshes: print("  %-16s v%6d t%6d tex%3d fl%3d col %s" % (q["name"], len(q["P"]), len(q["I"]) // 3, q["tex"], q["fl"], q["col"].round(2)))
-    print("  삼각형", sum(len(q["I"]) // 3 for q in meshes), "model.bin", len(o))
+    print("  삼각형", sum(len(q["I"]) // 3 for q in meshes), "작게 볼 때", {e: sum(len(([I for d, I in q["lod"] if d <= e] or [q["I"]])[-1]) // 3 for q in meshes) for e in STEPS}, "model.bin", len(o))
 
 
 def main(chars, hdr):

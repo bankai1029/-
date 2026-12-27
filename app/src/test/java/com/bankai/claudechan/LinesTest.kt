@@ -28,17 +28,19 @@ class LinesTest {
         val bad = everything(ClaudeVoice).filter { t -> listOf("습니다", "십시오", "입니다", "니까?", "군요", "해라").any { it in t } }
         assertTrue("딱딱한 말투가 남음: $bad", bad.isEmpty())
     }
-    /** 제미짱은 반말만 */
-    @Test fun coolVoice() {
-        val bad = everything(GemVoice).filter { t -> Regex("(요|습니다|십시오|세요|죠)([.?!~…,]|$)").containsMatchIn(t) || listOf("헤헤", "히히", "~").any { it in t } }
-        assertTrue("존댓말이나 애교가 섞임: $bad", bad.isEmpty())
+    /** 제미짱은 차갑고 짧은 존댓말만. 문장마다 끝을 보고, 반말로 끝나거나 애교·더듬기가 섞이면 실패 */
+    @Test fun coldVoice() {
+        val bad = everything(GemVoice).filter { t ->
+            t.split(Regex("[.?!…]+(\\s|$)|^…")).map { it.trim() }.filter { it.isNotEmpty() }.any { x -> !Regex("(니다|니까|세요|시죠|[가-힣]죠|요|시오|퍼센트|도|하나|잠깐|크리스마스|반카이)$").containsMatchIn(x) && !Regex("도, [가-힣 ]+$").containsMatchIn(x) }
+                || listOf("헤헤", "히히", "~", "거든", "잖아", "보, 보", "!").any { it in t } }
+        assertTrue("반말이나 허둥대는 말이 섞임: $bad", bad.isEmpty())
     }
 
     @Test fun fitsBubble() { assertTrue(ClaudeVoice.newcomer().text.length <= 78); for (v in both) { val long = everything(v).filter { it.length > 78 }; assertTrue("말풍선에 넣기엔 김: $long", long.isEmpty()) } }
 
     @Test fun particles() {
         for (v in both) {
-            val t = everything(v); val bad = t.filter { x -> listOf("시이에요", "분예요", "시이야", "분야", "서울는", "제주은", "밖는", "  ", "null").any { it in x } }
+            val t = everything(v); val bad = t.filter { x -> listOf("시이에요", "분예요", "서울는", "제주은", "밖는", "  ", "null").any { it in x } }
             assertTrue("조사가 틀림: $bad", bad.isEmpty()); assertTrue(t.any { "서울은" in it }); assertTrue(t.any { "제주는" in it })
         }
     }
@@ -47,7 +49,7 @@ class LinesTest {
     @Test fun timeEndsRight() {
         for (x in all { ClaudeVoice.time(st(15, 25, 50)) }) if ("24분" in x) assertTrue(x, "25분" in x) else assertTrue(x, "3시 25분" in x)
         for (x in all { GemVoice.time(st(15, 25, 50)) }) assertTrue(x, "오후 3시 25분" in x)
-        for (x in all { GemVoice.time(st(0, 0, 50)) }) assertTrue(x, "오전 12시야" in x)
+        for (x in all { GemVoice.time(st(0, 0, 50)) }) assertTrue(x, "오전 12시입니다" in x)
     }
 
     @Test fun noNameNoCall() {

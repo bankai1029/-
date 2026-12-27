@@ -47,7 +47,7 @@ class ShortcutActivity : android.app.Activity() {
         }
         finish()
     }
-    /** 나와 있는 사람의 앱이면 뽀뽀하거나 화면을 넘기면서 열고, 상대방의 앱이면 한마디 하고 엶 */
+    /** 나와 있는 사람의 앱이면 그 사람의 장면을 보여 주면서 열고, 상대방의 앱이면 한마디 하고 엶 */
     private fun go(w: Who) {
         val p = Prefs(this); val f = FloatService.inst; val main = android.os.Handler(android.os.Looper.getMainLooper())
         if (f != null) main.postDelayed({ f.visit(w) }, 350) else if (p.who == w && p.leap) startActivity(Intent(this, MainActivity::class.java).setAction(if (w == Who.GEM) MainActivity.GEMINI else MainActivity.CLAUDE)) else Launch.home(this, w)

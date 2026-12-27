@@ -25,25 +25,25 @@ static Arm restArm(int who, int posture, int s) {
 
 void Engine::base(Ctl& c, float dt) {
     // 포즈를 바꾸면 0.6초에 걸쳐 옮겨 감
-    poseT = std::min(1.f, poseT + dt / .6f); bool held = pose_ && !fly_; poseK = clamp(poseK + (held ? dt : -dt) / (fly_ ? .4f : .6f), 0, 1); Pose P = lerpStruct(from_, to_, smooth(0, 1, poseT)); float k = smooth(0, 1, poseK), live = edit_ ? 0 : 1;
+    poseT = std::min(1.f, poseT + dt / .6f); bool held = pose_ && !fly_ && !film_; poseK = clamp(poseK + (held ? dt : -dt) / (fly_ || film_ ? .4f : .6f), 0, 1); Pose P = lerpStruct(from_, to_, smooth(0, 1, poseT)); float k = smooth(0, 1, poseK), live = edit_ ? 0 : 1;
     auto mx = [&](float a, float b) { return a + (b - a) * k; };
     // 튀어나갔다 돌아오기: 움츠렸다가 확 나오고, 돌아갈 땐 조금 느긋하게
     if (fly_ || flyK > 0) { flyT += dt; if (fly_ == 2) { float t = std::max(0.f, flyT - .06f); flyK = std::max(flyFrom * std::exp(-9 * t), 1 - std::exp(-11.5f * t) * (std::cos(11.5f * t) + std::sin(11.5f * t))); } else if (fly_) { float t = clamp((flyT - .15f) / .36f, 0, 1); flyK = std::max(flyFrom, t < .5f ? 4 * t * t * t : 1 - 4 * (1 - t) * (1 - t) * (1 - t)); if (fly_ == 1) flyK += .022f * smooth(1.02f, 1.12f, flyT) * smooth(1.44f, 1.32f, flyT); } else { float t = clamp(flyT / .46f, 0, 1); flyK = flyFrom * (1 - smooth(0, 1, t)); if (t >= 1) flyK = 0; } }
     // 자세 바꾸기
     postNext -= dt; if (postNext < 0 && act_ == A_NONE && !pat_ && !grab_ && !pose_) { prevPosture = posture; posture = (posture + 1 + rng.i(3)) % 4; postT = 0; postNext = rng.r(16, 38); }
     postT = std::min(1.f, postT + dt / 1.1f); float pt = smooth(0, 1, postT);
-    for (int s = 0; s < 2; s++) c.a[s] = lerpStruct(lerpStruct(restArm(who_, prevPosture, s), restArm(who_, posture, s), pt), P.a[s], k);
+    for (int s = 0; s < 2; s++) { c.a[s] = held ? to_.a[s] : restArm(who_, posture, s); armKey_[s] = held ? 1000 + poseN_ : posture; armQ_[s] = held ? .62f : .46f; }   // 팔은 목표만 바꾸고, 옮겨 가는 건 flowArm 에서
     // 무게 중심을 한쪽 다리로 옮겼다가 돌아옴
     shiftNext -= dt; if (shiftNext < 0) { shiftTo = shiftTo > 0 ? -rng.r(.5f, 1) : rng.r(.5f, 1); shiftNext = rng.r(5, 13); }
     en_ += (energy_ - en_) * std::min(1.f, dt * 2);
     shift += (shiftTo - shift) * (1 - std::exp(-dt * 1.7f));
     float br = std::sin(time * 2 * PI / 3.7f) * live, sw = (std::sin(time * .61f) * .6f + std::sin(time * .37f + 1.3f) * .4f) * live, tired = (1 - en_) * (1 - .6f * k);
-    c.breath = br; c.hipY = mx(-.009f, P.hipY) - .0018f * br - .012f * tired; c.hipX = mx(.013f * shift, P.hipX) + .0025f * sw * (1 - .5f * k); c.hipR = mx(-2.0f * shift, P.hipR); c.hipYaw = mx(2.2f * shift, P.hipYaw) + .8f * sw * (1 - .6f * k);
-    c.hipZ = mx(0, P.hipZ); c.hipP = mx(0, P.hipP); c.spR = mx(1.5f * shift, P.spR); c.spYaw = mx(-1.2f * shift, P.spYaw); c.chR = mx(.9f * shift, P.chR); c.nkR = mx(-.3f * shift, P.nkR);
+    c.breath = br; c.hipY = mx(-.009f, P.hipY) - .0018f * br - .012f * tired; c.hipX = mx(.018f * shift, P.hipX) + .0025f * sw * (1 - .5f * k); c.hipR = mx(2.4f * shift, P.hipR); c.hipYaw = mx(2.2f * shift, P.hipYaw) + .8f * sw * (1 - .6f * k);
+    c.hipZ = mx(0, P.hipZ); c.hipP = mx(0, P.hipP); c.spR = mx(-3.3f * shift, P.spR); c.spYaw = mx(-1.2f * shift, P.spYaw); c.chR = mx(-1.2f * shift, P.chR); c.nkR = mx(1.1f * shift, P.nkR);
     c.spP = mx(.3f, P.spP) - .35f * br + 5 * tired; c.chP = mx(-1.0f, P.chP) - .9f * br + 6 * tired; c.chYaw = mx(0, P.chYaw) + .5f * sw; c.nkP = mx(0, P.nkP) + .5f * br + 6 * tired; c.nkYaw = mx(0, P.nkYaw);
-    c.hdP = mx(0, P.hdP); c.hdYaw = mx(0, P.hdYaw); c.hdR = mx(-.8f * shift, P.hdR) + .7f * sw; c.shL = mx(0, P.shL) + 1.1f * br; c.shR = mx(0, P.shR) + 1.1f * br;
+    c.hdP = mx(0, P.hdP); c.hdYaw = mx(0, P.hdYaw); c.hdR = mx(.3f * shift, P.hdR) + .7f * sw; c.shL = mx(0, P.shL) + 1.1f * br; c.shR = mx(0, P.shR) + 1.1f * br;
     if (who_ == GEM) { // 턱을 살짝 들고 삐딱하게
-        float th = (posture == 3 ? pt : prevPosture == 3 ? 1 - pt : 0) * (1 - k); c.hdP -= 1.5f * (1 - k); c.hdR += (1.2f * shift - 5 * th) * (1 - k); c.hdYaw += 4 * th; c.hipR -= .9f * shift * (1 - k); c.spR += .8f * shift * (1 - k); c.lid += .05f * (1 - k); }
+        float th = (posture == 3 ? pt : prevPosture == 3 ? 1 - pt : 0) * (1 - k); c.hdP -= 1.5f * (1 - k); c.hdR += (1.2f * shift - 5 * th) * (1 - k); c.hdYaw += 4 * th; c.hipR += .8f * shift * (1 - k); c.spR -= .9f * shift * (1 - k); c.lid += .05f * (1 - k); }
     // 발: 살짝 벌리고 한 발은 바깥으로
     Foot f0{.004f, 0, .004f, 7, 0, 0}, f1{-.004f, 0, -.012f, -9, 0, 0}; c.f[0] = lerpStruct(f0, P.f[0], k); c.f[1] = lerpStruct(f1, P.f[1], k);
     c.headFollow = mx(1, .5f) * live; c.gazeW = live; c.m[MF_SMILE] += P.smile * k; c.m[MF_SHY] += P.shy * k; c.m[P.wink > 0 ? MF_WINK_L : MF_WINK_R] += std::fabs(P.wink) * k; c.lid += P.lid * k; seatK = P.seat * k;
@@ -86,13 +86,15 @@ void Engine::face(Ctl& c, float dt) {
     lookW += (lookTo - lookW) * (1 - std::exp(-dt * 5));
     V3 e = skin(B_Head, sh_->eye); V3 dv = look_ - e; float ty = std::atan2(dv.x, dv.z) * R2D, tp = -std::atan2(dv.y, std::hypot(dv.x, dv.z)) * R2D;
     // 놓여 있을 땐 화면을 보는 사람(카메라)을 봄
-    V3 cv = unview({0, camY_, camD_}) - e; float cp = -std::atan2(cv.y, std::hypot(cv.x, cv.z)) * R2D, cy = std::atan2(cv.x, cv.z) * R2D; if (edit_ || act_ >= A_TURN_OUT) cp = cy = 0;
+    V3 cv = unview(lens()) - e; float cp = -std::atan2(cv.y, std::hypot(cv.x, cv.z)) * R2D, cy = std::atan2(cv.x, cv.z) * R2D; if (edit_ || act_ >= A_TURN_OUT) cp = cy = 0;
     float wy = mix(wander.x + cy, ty, lookW), wp = mix(wander.y + cp * .6f, tp, lookW); wy = clamp(wy, -62, 62); wp = clamp(wp, -34, 40);
     float share = .62f * c.headFollow * c.gazeW; V3 ht{wy * share, wp * share, 0};
     // 임계 감쇠 스프링으로 고개 돌리기. 식을 그대로 풀어서, 간격이 아무리 길어도 목표를 지나쳐 튕기지 않음
     { float w0 = 6.2f, q = std::exp(-w0 * dt); V3 x = headA - ht, y = headV + x * w0; headA = ht + (x + y * dt) * q; headV = (headV - y * (w0 * dt)) * q; }
     c.nkYaw += headA.x * .38f; c.hdYaw += headA.x * .62f; c.nkP += headA.y * .3f; c.hdP += headA.y * .7f; c.chYaw += headA.x * .10f; c.hdR += -headA.x * .06f;
-    V3 et{clamp((wy - headA.x) * c.gazeW + c.gx, -13, 13), clamp((wp - headA.y) * c.gazeW + c.gy, -8, 8), 0}; eye += (et - eye) * (1 - std::exp(-dt * 22));
+    // 고개가 끄덕이거나 기울어도 눈은 보던 데를 계속 봄
+    V3 fw = rot(g[B_Head], {0, 0, 1}); float hy = std::atan2(fw.x, fw.z) * R2D, hp = -std::atan2(fw.y, std::hypot(fw.x, fw.z)) * R2D; if (snap_ || edit_) { hy = headA.x; hp = headA.y; }
+    V3 et{clamp((wy - hy) * c.gazeW + c.gx, -13, 13), clamp(clamp((wp - hp) * c.gazeW, -4.5f, 7) + c.gy, -8, 8), 0}; eye += (et - eye) * (1 - std::exp(-dt * 22));
     // 붉어짐: 부끄러운 표정이면 저절로 조금, 나머지는 동작이 정함
     { float t = std::max(c.blush, m[MF_SHY] * .30f); blush_ += (t - blush_) * (1 - std::exp(-dt * (t > blush_ ? 7 : 1.6f))); c.blush = blush_; }
     if (who_ == GEM) cool(c);
@@ -107,10 +109,12 @@ void Engine::cool(Ctl& c) {
     m[MF_SMIRK] = sat(m[MF_SMIRK]) * (1 - .85f * sat(m[MF_GLARE] + m[MF_FLUSTER] + m[MF_SURPRISE])); m[MF_SPARK] *= 1 - sat(m[MF_SURPRISE]);
 }
 
-bool Engine::calm() const { return !flying() && act_ == A_NONE && last_ == A_NONE && !pat_ && patW < .02f && grabW < .02f && talk_.empty() && lookTo <= 0 && postT >= 1 && len(headV) < 3; }
+bool Engine::calm() const { return !flying() && act_ == A_NONE && !wait_ && keyT_ > 1.3f && way_[0].t > 1.3f && way_[1].t > 1.3f && kickT_ > 1.2f && !pat_ && patW < .02f && grabW < .02f && talk_.empty() && lookTo <= 0 && postT >= 1 && len(headV) < 3; }
 
 void Engine::play(int act, float speed) { if (act < A_NONE || act >= A_COUNT) return; // A_NONE 이면 하던 동작을 부드럽게 그만둠
-    if (act_ != A_NONE) { last_ = act_; lastT = actT; lastW = smooth(0, .22f, actT) * smooth(0, .3f, duration(act_) - actT); } act_ = act; actT = 0; actSpeed = speed; if (act == A_SWIPE) { sheetDone_ = false; sheet_ = 0; sheetX = 1.04f; } if (act == A_TURN_IN) spin_ = -450; }
+    if (act != A_NONE && kickT_ < .17f) { wait_ = act; waitT = .17f - kickT_; waitS = speed; return; }   // 콕 찔린 직후면, 먼저 움찔하고 나서 반응함
+    wait_ = A_NONE; start(act, speed); }
+void Engine::start(int act, float speed) { act_ = act; actT = 0; actSpeed = speed; actN_++; film_ = act == A_FALL; filmEnd = 0; if (film_) { fly_ = 0; flyK = flyFrom = 0; cam_ = shot(0); } if (act == A_TURN_IN) spin_ = -450; }
 void Engine::mood(int m, float s, float sec) { mood_ = m; moodS = s; moodLeft = sec; }
 void Engine::speak(const std::string& v, float unit) { talk_ = v; talkT = 0; talkU = unit; }
 void Engine::pat(bool on, float x) { pat_ = on; if (on) patX += (x - patX) * .25f; }
@@ -124,12 +128,10 @@ void Engine::update(float dt) {
 }
 
 void Engine::step(float dt) {
-    time += dt; Ctl c{}; base(c, dt);
-    if (last_ != A_NONE) { lastW -= dt / .25f; if (lastW <= 0) last_ = A_NONE; else action(c, last_, lastT, smooth(0, 1, lastW)); }
-    if (act_ != A_NONE) { actT += dt * actSpeed; float D = duration(act_); if (actT >= D) act_ = A_NONE; else action(c, act_, actT, smooth(0, .22f, actT) * smooth(0, .34f, D - actT)); }
-    // 화면을 넘기는 장: 손짓에 맞춰 오른쪽 끝에서 왼쪽 끝까지 덮고, 뒤의 앱이 뜨면 마저 밀려 나감
-    if (act_ == A_SWIPE && sheet_ != 2 && !sheetDone_) { float q = smooth(.64f, 1.04f, actT); if (q > 0) { sheet_ = 1; sheetK = q; sheetT = 0; sheetX = 1.04f - 1.12f * q; } else { sheet_ = 0; sheetX = 1.04f; } }
-    else if (sheet_) { sheetT += dt; if (sheet_ == 2 && sheetT > .52f) { sheet_ = 0; sheetDone_ = true; } else if (sheet_ == 1 && sheetT > 4) reveal(); }
+    time += dt; filmStep(dt); Ctl c{}; base(c, dt);
+    if (wait_ && (waitT -= dt) <= 0) { int a = wait_; wait_ = A_NONE; start(a, waitS); }
+    int key = 0; if (act_ != A_NONE) { actT += dt * actSpeed; if (film_ && !filmEnd) cam_ = shot(actT); float D = duration(act_); if (actT >= (D > 100 ? D : D - .26f)) act_ = A_NONE; else { action(c, act_, actT); key = actN_; } }   // 끝나고 제자리로 돌아오는 0.3초는 결(flow)이 맡음
+    flow(c, key, dt);
     { // 빙글 도는 각도. 나갈 때는 점점 빨리 돌아 옆모습에서 멈추고, 들어올 때는 옆모습에서 시작해 한 바퀴 더 돌고 섬. 치마와 머리카락은 도는 힘에 끌려 퍼짐
         float to = act_ == A_TURN_OUT ? 270 * std::pow(sat((actT - .10f) / .40f), 2.2f) : act_ == A_TURN_IN ? -450 * std::pow(1 - sat(actT / .85f), 2.4f) : 0, w1 = act_ >= A_TURN_OUT && dt > 0 ? clamp((to - spin_) / dt * D2R, -30, 30) : 0;
         if (act_ >= A_TURN_OUT && actT <= dt * 1.5f) spinW = w1; spinA = dt > 0 ? clamp((w1 - spinW) / dt, -90, 90) : 0; spinW = w1; spin_ = to; }
@@ -141,20 +143,103 @@ void Engine::step(float dt) {
     if (grabW > .002f) { float g_ = grabW, t = time; // 들려서 대롱대롱
         c.hipR += -swing.x * .55f * g_; c.spR += -swing.x * .2f * g_; c.hdR += swing.x * .35f * g_; c.hipY += .030f * g_; c.hipP += 4 * g_;
         for (int s = 0; s < 2; s++) { float k = s ? -1.f : 1.f; c.f[s].y += g_ * (.055f + .018f * std::sin(t * 7 + s * PI)); c.f[s].z += g_ * (-.045f + .05f * std::sin(t * 7 + s * PI)); c.f[s].pitch += g_ * 32; c.f[s].x += g_ * (swing.x * -.0022f);
-            Arm q{}; q.w = 0; q.out = 34 + 7 * std::sin(t * 9 + s * 2); q.up = 24 + 9 * std::sin(t * 8 + s); q.el = 62; q.px = k; q.pz = -1; for (float& f : q.c) f = .2f; q.spread = 1; c.a[s] = lerpStruct(c.a[s], q, g_); }
+            Arm q{}; q.w = 0; q.out = 34 + 7 * std::sin(t * 9 + s * 2); q.up = 24 + 9 * std::sin(t * 8 + s); q.el = 62; q.px = k; q.pz = -1; for (float& f : q.c) f = .2f; q.spread = 1; if (grab_) { c.a[s] = q; armKey_[s] = 5000; armQ_[s] = 1.5f; } }
         c.m[MF_SURPRISE] += .75f * g_; c.ahoge += g_; c.gy += 4 * g_; }
-    face(c, dt); shoe_ += ((shoes_ ? 1 : 0) - shoe_) * (1 - std::exp(-dt * 12)); solve(c); settle(); springs(dt, a); cur = c;
+    face(c, dt); shoe_ += ((shoes_ ? 1 : 0) - shoe_) * (1 - std::exp(-dt * 12)); solve(c, dt); settle(); if (film_ && !filmEnd) cam_ = shot(actT); springs(dt, film_ ? filmWind() * (-1 / .85f) : a); cur = c; snap_ = false;
+}
+
+// ───────── 넘어가는 결 ─────────
+// 동작이 바뀌는 순간 목표는 새 자세로 바로 바뀌고, 지금 자세와의 차이만 남아서 용수철처럼 사라진다.
+// 골반과 몸통이 먼저 느긋하게, 고개와 팔이 그 뒤를, 손목과 손가락이 맨 나중에 따라와서 한꺼번에 딱 멈추지 않는다.
+struct Ease { float a, b, c, d; };   // x' = a x + b v, v' = c x + d v. 식을 그대로 풀어서 간격이 길어도 튕기지 않음
+static Ease ease(float w, float z, float dt) {
+    if (z >= .999f) { float e = std::exp(-w * dt); return {e * (1 + w * dt), e * dt, -e * w * w * dt, e * (1 - w * dt)}; }
+    float q = w * std::sqrt(1 - z * z), e = std::exp(-z * w * dt), co = std::cos(q * dt), si = std::sin(q * dt) / q; return {e * (co + z * w * si), e * si, -e * w * w * si, e * (co - z * w * si)};
+}
+enum { G_NONE, G_HIP, G_SPINE, G_CHEST, G_NECK, G_HEAD, G_FOOT, G_FACE, G_EYE, G_ETC, G_N };
+static const float GW[G_N] = {0, 7.4f, 7.9f, 8.6f, 9.4f, 10.2f, 9, 18, 24, 15}, GZ[G_N] = {0, .80f, .78f, .76f, .80f, .72f, 1, 1, 1, 1};              // 빠르기와 남는 흔들림
+static const float KW[G_N] = {0, 9.5f, 10.5f, 11.5f, 12.5f, 13.5f, 11, 0, 0, 0}, KZ[G_N] = {0, .50f, .46f, .44f, .46f, .38f, .8f, 0, 0, 0};          // 콕 찔렸을 때
+struct Groups { uint8_t g[CTL_N] = {}; Groups() { const Ctl z{}; auto set = [&](const float* a, int n, int k) { for (int i = 0; i < n; i++) g[a - (const float*)&z + i] = k; };
+    set(&z.hipX, 6, G_HIP); set(&z.spP, 3, G_SPINE); set(&z.chP, 3, G_CHEST); set(&z.shL, 2, G_CHEST); set(&z.nkP, 3, G_NECK); set(&z.hdP, 3, G_HEAD); set(&z.f[0].x, 12, G_FOOT); set(z.m, MORPH_COUNT, G_FACE); set(&z.lid, 1, G_FACE); set(&z.gx, 4, G_EYE); set(&z.ahoge, 4, G_ETC); } };
+static const Groups GR;
+struct Gait { float q, z, dip, pull; };   // q: 빠르기, z: 1 이면 지나치지 않고 멈춤(얼굴에 손이 닿는 동작), dip: 시작할 때 몸을 살짝 낮춤, pull: 뻗기 전에 반대로 당김
+static Gait gait(int a) {
+    switch (a) {
+    case A_KISS: case A_BLOCK: case A_TURN_OUT: case A_TURN_IN: return {2.4f, 1, 0, 0};
+    case A_FALL: return {1.3f, 1, 0, 0};
+    case A_STARTLE: case A_STUMBLE: case A_HOP: case A_LAND: case A_POKE_BELLY: return {1.8f, .9f, 0, 0};
+    case A_POKE_L: case A_POKE_R: case A_NOD: case A_SHAKE: return {1.4f, .85f, 0, 0};
+    case A_COUGH: case A_THINK: case A_SHY: case A_YAWN: case A_HAIRPIN: case A_CHEEKS: case A_PEEK: case A_BLOWKISS: case A_TWOFINGER: case A_FLIPHAIR: case A_HEART: return {1.05f, 1, .8f, .4f};
+    default: return {1.08f, .76f, 1, 1};
+    }
+}
+float Engine::quick(int a) { return gait(a).q; }
+void Engine::flow(Ctl& c, int key, float dt) {
+    float* x = (float*)&c; const uint8_t* G = GR.g; const int A0 = int((float*)&c.a[0] - x), A1 = A0 + 2 * int(sizeof(Arm) / 4);
+    if (snap_ || edit_) { for (int i = 0; i < CTL_N; i++) off_[i] = offV_[i] = kick_[i] = kickV_[i] = outV_[i] = 0; key_ = key; keyT_ = 9; }
+    else if (key != key_) {
+        Gait q = gait(key ? act_ : A_NONE); keyQ_ = key ? q.q : .80f; for (int i = 0; i < CTL_N; i++) if (G[i]) { off_[i] = out_[i] - x[i]; offV_[i] = outV_[i]; }
+        if (key) { const Ctl z{}; offV_[&z.hipY - (const float*)&z] -= .12f * q.dip; offV_[&z.spP - (const float*)&z] += 15 * q.dip; }
+        for (int f = 0; f < 2; f++) { const float* o = off_ + ((float*)&c.f[f] - x); step0_[f] = std::hypot(o[0], o[2]); }
+        key_ = key; keyT_ = 0; }
+    keyT_ += dt; kickT_ += dt; float ramp = .30f + .70f * smooth(0, .15f / keyQ_, keyT_); Ease e[G_N], k[G_N]; for (int i = 1; i < G_N; i++) { e[i] = ease(GW[i] * keyQ_ * ramp, GZ[i], dt); if (KW[i] > 0) k[i] = ease(KW[i], KZ[i], dt); }
+    for (int i = 0; i < CTL_N; i++) { if (i >= A0 && i < A1) continue; int q = G[i]; if (q) { const Ease& E = e[q]; float o = off_[i], v = offV_[i]; off_[i] = E.a * o + E.b * v; offV_[i] = E.c * o + E.d * v; x[i] += off_[i]; } outV_[i] = snap_ ? 0 : (x[i] - out_[i]) / std::max(dt, 1e-4f); out_[i] = x[i]; }
+    for (int f = 0; f < 2; f++) { const float* o = off_ + ((float*)&c.f[f] - x); float d = std::hypot(o[0], o[2]), u = step0_[f] > .012f ? sat(d / step0_[f]) : 0, b = 4 * u * (1 - u); c.f[f].y = std::max(0.f, c.f[f].y) + b * std::min(.030f, .45f * step0_[f]); c.f[f].pitch += b * std::min(15.f, 240 * step0_[f]); }   // 발은 끌지 않고 살짝 들어 옮김
+    if (key && act_ != A_BLOCK && act_ < A_TURN_OUT) { // 자세를 잡고 멈춰 있는 동안에도 숨쉬듯 조금씩 움직이게
+        float t = time, q = smooth(.2f, .9f, keyT_); c.spR += q * (.55f * std::sin(t * 1.9f) + .35f * std::sin(t * 3.1f + 1)); c.chYaw += q * .7f * std::sin(t * 1.45f + 2); c.chP += q * .5f * std::sin(t * 2.3f); c.hdR += q * (.9f * std::sin(t * 1.7f + .6f) + .5f * std::sin(t * 2.9f)); c.hdYaw += q * .9f * std::sin(t * 1.25f + 3); c.hdP += q * .7f * std::sin(t * 2.05f + 1.2f); c.hipX += q * .0022f * std::sin(t * 1.6f); }
+    if (kickT_ < 2.5f) for (int i = 0; i < CTL_N; i++) if (KW[G[i]] > 0) { const Ease& E = k[G[i]]; float o = kick_[i], v = kickV_[i]; kick_[i] = E.a * o + E.b * v; kickV_[i] = E.c * o + E.d * v; x[i] += kick_[i]; }
+    for (int f = 0; f < 2; f++) c.f[f].y = std::max(0.f, c.f[f].y);
+}
+void Engine::nudge(int part, float x) {
+    if (hidden_ || flying() || act_ == A_BLOCK || act_ == A_KISS || act_ >= A_FALL) return;
+    float* v = kickV_; const Ctl z{}; static const float KS[G_N] = {0, 3.4f, 3.1f, 2.7f, 1.5f, 1.3f, 1.6f, 0, 0, 0}; auto add = [&](const float& ch, float a) { int i = int(&ch - (const float*)&z); v[i] += a * KS[GR.g[i]]; }; for (Way& y : way_) y.q = std::max(y.q, 1.2f); float cx, cy; screen(pos[B_Spine], cx, cy); float s = x > cx ? 1.f : -1.f; int S = s > 0 ? 0 : 1;   // s: 닿은 쪽. 화면 오른쪽이면 캐릭터의 왼쪽(+)
+    kickT_ = 0; blink = blink > 0 ? blink : .001f;
+    switch (part) {
+    case R_HEAD: case R_PIN: case R_HAIR: { float r = part == R_HEAD ? .5f : 1; add(z.hdP, 150 * (part == R_HAIR ? .4f : 1)); add(z.nkP, 60); add(z.hdR, 110 * s * r); add(z.hdYaw, -60 * s * r); add(z.hipY, -.09f); add(z.spP, 24); break; }
+    case R_CHEEK_L: case R_CHEEK_R: { s = part == R_CHEEK_L ? 1.f : -1.f; add(z.hdYaw, -210 * s); add(z.nkYaw, -70 * s); add(z.hdR, 95 * s); add(z.chYaw, -40 * s); add(z.hipX, -.07f * s); break; }
+    case R_NOSE: add(z.hdP, -190); add(z.nkP, -70); add(z.spP, -40); add(z.hipZ, -.10f); break;
+    case R_SHOULDER: add(s > 0 ? z.shL : z.shR, -120); add(z.chR, -44 * s); add(z.spR, -40 * s); add(z.chYaw, -60 * s); add(z.hdR, 60 * s); add(z.hipX, -.07f * s); break;
+    case R_ARM: add(z.chYaw, -70 * s); add(z.spYaw, -40 * s); add(z.spR, 26 * s); add(z.hipX, -.09f * s); add(z.hdYaw, 50 * s); way_[S].offV.p.x -= .55f * s; way_[S].offV.p.z += .20f; break;
+    case R_HAND_L: case R_HAND_R: { S = part == R_HAND_L ? 0 : 1; s = S ? -1.f : 1.f; add(z.chYaw, -34 * s); add(z.hdP, 40); way_[S].offV.p.z -= .60f; way_[S].offV.p.y += .22f; way_[S].offV.w.x += 6; break; }
+    case R_CHEST: add(z.chP, -70); add(z.spP, -50); add(z.hipZ, -.14f); add(z.hdP, 60); add(z.shL, 60); add(z.shR, 60); break;
+    case R_BELLY: add(z.spP, 110); add(z.chP, 50); add(z.hipZ, -.20f); add(z.hdP, -70); break;
+    case R_HIP: add(z.hipX, -.15f * s); add(z.hipYaw, -50 * s); add(z.spR, -44 * s); add(z.hdYaw, 44 * s); break;
+    case R_LEG: add(z.hipX, -.12f * s); add(z.hipR, 34 * s); add(z.spR, -48 * s); add(z.f[S].y, .16f); add(z.f[S].pitch, 90); add(z.hdP, 50); break;
+    case R_FOOT: add(z.f[S].y, .34f); add(z.f[S].pitch, 190); add(z.f[S].x, -.12f * s); add(z.hipX, -.10f * s); add(z.spP, 50); add(z.hdP, 60); break;
+    default: kickT_ = 9; break;
+    }
+}
+static Q fromVec(V3 v) { float a = len(v); return a < 1e-6f ? Q{} : axis(v, a); }
+static V3 toVec(Q q) { if (q.w < 0) q = {-q.x, -q.y, -q.z, -q.w}; V3 v{q.x, q.y, q.z}; float l = len(v); return l < 1e-6f ? v * 2.f : v * (2 * std::atan2(l, q.w) / l); }
+// 팔 하나의 결. 손은 곧게 가지 않고 앞쪽으로 둥글게 돌아서 가고, 손목은 갑자기 움직이거나 멈출 때 뒤에 남았다가 따라옴
+void Engine::flowArm(Limb& l, int s, float dt) {
+    Way& y = way_[s]; float *x = (float*)&l, *o = (float*)&y.off, *v = (float*)&y.offV, *pr = (float*)&y.out, *pv = (float*)&y.outV; const int key = armKey_[s];
+    if (snap_ || edit_ || y.key < 0) { y = {}; y.key = key; y.out = l; y.at = skin(B_Chest, l.p); return; }
+    if (key != y.key) { // 새 목표
+        const bool to = key >= 10000, from = y.key >= 10000; Gait q = gait(to ? act_ : A_NONE); y.q = to ? armQ_[s] : from ? .78f : armQ_[s]; y.z = to ? q.z : .84f; y.pull = to ? q.pull : 0; y.key = key; y.t = 0;
+        for (int i = 0; i < LIMB_N; i++) { o[i] = pr[i] - x[i]; v[i] = pv[i]; } y.d0 = len(y.off.p); if (y.d0 > .06f) y.offV.p += y.off.p * (.8f * y.pull); }
+    y.t += dt; auto ramp = [&](float d) { return .26f + .74f * smooth(0, .16f / y.q, y.t - d / y.q); }; const float W = 9.4f * y.q;
+    Ease P = ease(W * ramp(0), y.z, dt), E = ease(W * .92f * ramp(0), 1, dt), H = ease(W * .90f * ramp(.05f), std::min(1.f, y.z + .04f), dt), F = ease(W * 1.12f * ramp(.09f), 1, dt);
+    for (int i = 0; i < LIMB_N; i++) { const Ease& e = i < 3 ? P : i < 6 ? E : i < 10 ? H : F; float a = o[i], b = v[i]; o[i] = e.a * a + e.b * b; v[i] = e.c * a + e.d * b; x[i] += o[i]; }
+    if (y.d0 > .08f) { float u = sat(len(y.off.p) / y.d0), b = 4 * u * (1 - u) * std::min(.075f, .17f * y.d0); l.p += V3{(s ? -.45f : .45f) * b, 0, b}; }
+    for (int i = 0; i < LIMB_N; i++) { pv[i] = (x[i] - pr[i]) / std::max(dt, 1e-4f); pr[i] = x[i]; } y.out.e = l.e; l.e = norm(l.e);
+    // 가만히 들고 있을 때도 손끝이 조금씩 살아 있게
+    float t = time + s * 11.3f; auto n = [&](float a, float b) { return std::sin(t * a) * .6f + std::sin(t * b + 1.7f) * .4f; }; l.p += V3{n(1.13f, 2.31f), n(.97f, 2.03f), n(1.31f, 1.79f)} * .0022f; l.w += V3{n(1.41f, 2.67f), n(1.07f, 2.21f), n(.89f, 1.93f)} * .020f; for (int i = 1; i < 5; i++) l.c[i] = std::max(0.f, l.c[i] + .022f * std::sin(t * 1.6f + i * .9f));
+    // 손목이 뒤에 남는 힘: 손을 손목에 매달린 막대로 봄
+    V3 at = skin(B_Chest, l.p), vn = (at - y.at) * (1 / std::max(dt, 1e-4f)); y.at = at; float vl = len(vn); if (vl > 5) vn = vn * (5 / vl); V3 v1 = y.v + (vn - y.v) * (1 - std::exp(-dt * 30)), a = (v1 - y.v) * (1 / std::max(dt, 1e-4f)); y.v = v1;
+    V3 f = rot(g[HA[s]], norm(rest[FG[s][2][0]] - rest[HA[s]])); V3 tq = cross(a, f) * (1 / .13f); const float wh = 17; Ease L = ease(wh, .46f, dt); V3 eq = tq * (1 / (wh * wh)); float el = len(eq); if (el > .55f) eq = eq * (.55f / el);
+    V3 q0 = y.lag - eq; y.lag = eq + q0 * L.a + y.lagV * L.b; y.lagV = q0 * L.c + y.lagV * L.d; el = len(y.lag); if (el > .6f) y.lag = y.lag * (.6f / el);
 }
 
 // ───────── 뼈대 계산 (쉬는 자세 기준 회전 g = 지금 회전 × 쉬는 회전의 역) ─────────
 #define FKPOS(b) (pos[parent[b]] + rot(g[parent[b]], rest[b] - rest[parent[b]]))
-void Engine::solve(const Ctl& c) {
+void Engine::solve(const Ctl& c, float dt) {
     pos[B_Root] = {0, -.030f * (1 - shoe_), 0}; g[B_Root] = {};
     pos[B_Hips] = rest[B_Hips] + pos[B_Root] + V3{c.hipX, c.hipY, c.hipZ}; g[B_Hips] = eul(c.hipP, c.hipYaw, c.hipR);
     auto fk = [&](int b, Q q) { pos[b] = FKPOS(b); g[b] = g[parent[b]] * q; };
     fk(B_Spine, eul(c.spP, c.spYaw, c.spR)); fk(B_Chest, eul(c.chP, c.chYaw, c.chR)); fk(B_Neck, eul(c.nkP, c.nkYaw, c.nkR)); fk(B_Head, eul(c.hdP, c.hdYaw, c.hdR));
     fk(B_Eye_L, eul(eye.y, eye.x, 0)); fk(B_Eye_R, eul(eye.y, eye.x, 0));
-    for (int s = 0; s < 2; s++) { solveLeg(c, s); solveArm(c, s); }
+    for (int s = 0; s < 2; s++) { solveLeg(c, s); Limb l = reach(c.a[s], c, s); if (dt >= 0) flowArm(l, s, dt); place(l, c, s, dt >= 0 ? way_[s].lag : V3{}); }
     if (propK > .001f) throwProp();
     // 팔을 들면 스웨터 앞판이 같이 따라 올라감 (자세용)
     for (int s = 0; s < 2 && has(B_ChestFollow_L); s++) { int b = s ? B_ChestFollow_R : B_ChestFollow_L; V3 d = norm(rot(g[UA[s]], rest[LA[s]] - rest[UA[s]])); float e = smooth(-.75f, .7f, d.y); pos[b] = FKPOS(b) + rot(g[B_Chest], V3{0, .009f * e, 0}); g[b] = g[B_Chest] * eul(-6 * e, 0, 0); }
@@ -178,33 +263,38 @@ void Engine::solveLeg(const Ctl& c, int s) {
     pos[to] = FKPOS(to); g[to] = yaw * eul(f.pitch * smooth(.004f, .04f, f.y), 0, 0);   // 땅에 있으면 발가락은 바닥에 붙임
 }
 
-void Engine::solveArm(const Ctl& c, int s) {
-    const Arm& a = c.a[s]; float k = s ? -1.f : 1.f; int sh = SH[s], u = UA[s], l = LA[s], h = HA[s];
-    V3 u0 = rest[l] - rest[u], l0 = rest[h] - rest[l]; float U = len(u0), L = len(l0); V3 h0 = norm(cross(l0, V3{0, 0, 1}));
-    // 손 목표를 가슴/머리/골반 기준에서 세계로
-    V3 p{a.x, a.y, a.z}; float wh = sat(a.fHead), wp = sat(a.fHips), wc = std::max(0.f, 1 - wh - wp); p += sh_->chest * wc + sh_->headTo * wh; V3 T = (skin(B_Chest, p) * wc + skin(B_Head, p) * wh + skin(B_Hips, p) * wp) * (1 / std::max(.001f, wc + wh + wp));
-    // 팔을 높이 들면 어깨도 따라 올라감
-    float raiseFk = smooth(20, 110, std::hypot(a.up, a.out)), raiseIk = smooth(-.12f, .30f, T.y - pos[B_Chest].y - .12f); float lift = mix(raiseFk, raiseIk, a.w);
-    pos[sh] = FKPOS(sh); g[sh] = g[B_Chest] * axis({0, 0, 1}, k * ((s ? c.shR : c.shL) + 15 * lift) * D2R); pos[u] = FKPOS(u);
-    Q fu = g[sh] * axis({1, 0, 0}, -a.up * D2R) * axis({0, 0, 1}, k * a.out * D2R), fl = fu * axis(h0, a.el * D2R);
-    Q iu = fu, il = fl;
-    if (a.w > .001f) {
-        V3 D = T - pos[u]; float d = clamp(len(D), .06f, (U + L) * .998f); V3 dn = norm(D); V3 pole = rot(g[B_Chest], norm(V3{a.px, a.py, a.pz})); pole = norm(pole - dn * dot(pole, dn));
-        float ca = clamp((U * U + d * d - L * L) / (2 * U * d), -1, 1); V3 E = pos[u] + dn * (U * ca) + pole * (U * std::sqrt(1 - ca * ca)), A = pos[u] + dn * d; V3 h1 = norm(cross(dn, -pole));
-        iu = frame(u0, h0, E - pos[u], h1); il = frame(l0, h0, A - E, h1);
-    }
-    g[u] = slerp(fu, iu, a.w); pos[l] = FKPOS(l); Q lo = slerp(fl, il, a.w); V3 la = norm(l0); float tw = a.twist * k * D2R;
-    Q hq = lo * axis(la, tw) * axis({0, 0, 1}, -k * a.flex * D2R) * axis({1, 0, 0}, -a.dev * D2R);
-    if (a.ow > .001f) { // 손가락·손바닥 방향으로 손목을 돌리고, 비틀림은 팔뚝과 나눔
+// 팔을 높이 들면 어깨도 따라 올라가고, 앞으로 뻗으면 조금 앞으로 나옴
+void Engine::shoulder(const Ctl& c, int s, V3 t) {
+    float k = s ? -1.f : 1.f; int sh = SH[s]; float lift = smooth(-.12f, .30f, t.y - pos[B_Chest].y - .12f), fwd = smooth(.20f, .46f, rot(conj(g[B_Chest]), t - pos[B_Chest]).z);
+    pos[sh] = FKPOS(sh); g[sh] = g[B_Chest] * axis({0, 1, 0}, -k * 7 * fwd * D2R) * axis({0, 0, 1}, k * ((s ? c.shR : c.shL) + 15 * lift) * D2R); pos[UA[s]] = FKPOS(UA[s]);
+}
+// 적어 둔 팔 모양을 지금 몸통에서 풀기
+Limb Engine::reach(const Arm& a, const Ctl& c, int s) {
+    float k = s ? -1.f : 1.f; int u = UA[s], l = LA[s], h = HA[s]; V3 u0 = rest[l] - rest[u], l0 = rest[h] - rest[l], h0 = norm(cross(l0, V3{0, 0, 1})), la = norm(l0), E, A; float U = len(u0), L = len(l0), wh = sat(a.fHead); Q lo;
+    if (a.w < .5f) { shoulder(c, s, pos[B_Chest] - V3{0, 1, 0}); Q fu = g[SH[s]] * axis({1, 0, 0}, -a.up * D2R) * axis({0, 0, 1}, k * a.out * D2R); lo = fu * axis(h0, a.el * D2R); E = pos[u] + rot(fu, u0); A = E + rot(lo, l0); }
+    else { // 손 목표를 가슴/머리/골반 기준에서 세계로
+        V3 p{a.x, a.y, a.z}; float wp = sat(a.fHips), wc = std::max(0.f, 1 - wh - wp); p += sh_->chest * wc + sh_->headTo * wh; V3 T = (skin(B_Chest, p) * wc + skin(B_Head, p) * wh + skin(B_Hips, p) * wp) * (1 / std::max(.001f, wc + wh + wp)); shoulder(c, s, T);
+        V3 D = T - pos[u]; float d = clamp(len(D), .06f, (U + L) * .998f); V3 dn = norm(D), pole = rot(g[B_Chest], norm(V3{a.px, a.py, a.pz})); pole = norm(pole - dn * dot(pole, dn));
+        float ca = clamp((U * U + d * d - L * L) / (2 * U * d), -1, 1); E = pos[u] + dn * (U * ca) + pole * (U * std::sqrt(1 - ca * ca)); A = pos[u] + dn * d; lo = frame(l0, h0, A - E, norm(cross(dn, -pole))); }
+    Q hq = lo * axis(la, a.twist * k * D2R) * axis({0, 0, 1}, -k * a.flex * D2R) * axis({1, 0, 0}, -a.dev * D2R);
+    if (a.ow > .001f) { // 손가락·손바닥 방향으로 손목을 돌림
         V3 f0 = norm(rest[FG[s][2][0]] - rest[h]), p0 = cross(f0, norm(rest[FG[s][1][0]] - rest[FG[s][4][0]])) * k; Q fr = slerp(g[B_Chest], g[B_Head], wh);
-        V3 f1 = norm(rot(fr, V3{a.fx, a.fy, a.fz})), p1 = norm(rot(fr, V3{a.nx, a.ny, a.nz})); p1 = norm(p1 - f1 * dot(p1, f1)); Q t = frame(f0, p0, f1, p1) * axis(f0, a.twist * k * D2R) * axis({0, 0, 1}, -k * a.flex * D2R) * axis({1, 0, 0}, -a.dev * D2R); hq = slerp(hq, t, a.ow);
-        Q rel = conj(lo) * hq; if (rel.w < 0) rel = {-rel.x, -rel.y, -rel.z, -rel.w}; float ta = 2 * std::atan2(dot({rel.x, rel.y, rel.z}, la), rel.w); tw = mix(tw, clamp(ta, -2.6f, 2.6f), a.ow); }
-    g[l] = lo * axis(la, tw * .68f); pos[h] = FKPOS(h); g[h] = hq;
-    // 손가락
-    static const float MX[5][3] = {{26, 38, 46}, {66, 88, 58}, {70, 92, 60}, {72, 92, 60}, {72, 90, 58}};
+        V3 f1 = norm(rot(fr, V3{a.fx, a.fy, a.fz})), p1 = norm(rot(fr, V3{a.nx, a.ny, a.nz})); p1 = norm(p1 - f1 * dot(p1, f1)); Q t = frame(f0, p0, f1, p1) * axis(f0, a.twist * k * D2R) * axis({0, 0, 1}, -k * a.flex * D2R) * axis({1, 0, 0}, -a.dev * D2R); hq = slerp(hq, t, a.ow); }
+    Limb r{}; Q ci = conj(g[B_Chest]), rel = conj(lo) * hq; if (rel.w < 0) rel = {-rel.x, -rel.y, -rel.z, -rel.w}; r.tw = clamp(2 * std::atan2(dot({rel.x, rel.y, rel.z}, la), rel.w), -2.6f, 2.6f); r.w = toVec(conj(axis(la, r.tw)) * rel);   // 비틀림은 팔뚝과 나눔
+    V3 n = norm(A - pos[u]), e = E - pos[u]; e = e - n * dot(e, n); r.p = rest[B_Chest] + rot(ci, A - pos[B_Chest]); r.e = rot(ci, norm(e)); for (int i = 0; i < 5; i++) r.c[i] = a.c[i]; r.spread = a.spread; return r;
+}
+// 풀어낸 팔을 뼈에 얹기
+void Engine::place(const Limb& a, const Ctl& c, int s, V3 lag) {
+    int u = UA[s], l = LA[s], h = HA[s]; V3 u0 = rest[l] - rest[u], l0 = rest[h] - rest[l], h0 = norm(cross(l0, V3{0, 0, 1})), la = norm(l0); float U = len(u0), L = len(l0); V3 T = skin(B_Chest, a.p); shoulder(c, s, T);
+    V3 D = T - pos[u]; float d = clamp(len(D), .06f, (U + L) * .998f); V3 dn = norm(D), pole = rot(g[B_Chest], a.e); pole = norm(pole - dn * dot(pole, dn)); float ca = clamp((U * U + d * d - L * L) / (2 * U * d), -1, 1);
+    V3 E = pos[u] + dn * (U * ca) + pole * (U * std::sqrt(1 - ca * ca)), A = pos[u] + dn * d, h1 = norm(cross(dn, -pole)); g[u] = frame(u0, h0, E - pos[u], h1); pos[l] = FKPOS(l); Q lo = frame(l0, h0, A - E, h1); float tw = clamp(a.tw, -2.6f, 2.6f);
+    g[l] = lo * axis(la, tw * .68f); pos[h] = FKPOS(h); g[h] = fromVec(lag) * lo * axis(la, tw) * fromVec(a.w); fingers(a.c, a.spread, s);
+}
+void Engine::fingers(const float* c, float spread, int s) {
+    static const float MX[5][3] = {{26, 38, 46}, {66, 88, 58}, {70, 92, 60}, {72, 92, 60}, {72, 90, 58}}; const float k = s ? -1.f : 1.f;
     V3 lat = norm(rest[FG[s][1][0]] - rest[FG[s][4][0]]); for (int f = 0; f < 5; f++) {
         V3 ax = lat * -k; if (f == 0) { V3 t = rest[FG[s][0][2]] - rest[FG[s][0][0]]; ax = norm(cross(t, V3{-k, 0, -.35f})); }
-        for (int j = 0; j < 3; j++) { int b = FG[s][f][j]; pos[b] = FKPOS(b); Q q = axis(ax, MX[f][j] * a.c[f] * D2R); if (j == 0) q = axis({1, 0, 0}, (f == 0 ? -10.f : (2.4f - f) * -7.f) * a.spread * D2R) * q; g[b] = g[parent[b]] * q; } }
+        for (int j = 0; j < 3; j++) { int b = FG[s][f][j]; pos[b] = FKPOS(b); Q q = axis(ax, MX[f][j] * c[f] * D2R); if (j == 0) q = axis({1, 0, 0}, (f == 0 ? -10.f : (2.4f - f) * -7.f) * spread * D2R) * q; g[b] = g[parent[b]] * q; } }
 }
 
 // ───────── 머리카락·치마·재킷 흔들림 ─────────
@@ -240,7 +330,7 @@ void Engine::springs(float dt, V3 acc) {
             bool top = s.par == B_Hips; V3 q = rest[top ? s.b : s.par] + s.d0 - rest[B_Hips]; Q th = slerp(g[UL[1]], g[UL[0]], smooth(-.05f, .05f, q.x)), use = slerp(g[B_Hips], th, top ? .50f : .97f); V3 d = norm(V3{s.d0.x * .7f, -s.L, -.008f});
             float k = smooth(-.03f, .075f, q.z) * seated; a = norm(mix(a, rot(use, d), k)); w = mix(w, a, k); pq = slerp(pq, use, k); }
         V3 dir = norm(mix(a, w, s.hang)), T = P + dir * s.L; if (!s.init) { s.tail = T; s.vel = {}; s.init = true; }
-        V3 old = s.tail; s.vel += ((T - s.tail) * s.k - s.vel * s.c - acc * .85f + (s.right ? flick : V3{}) + V3{s.tail.x * spinW * spinW - s.tail.z * spinA, 0, s.tail.z * spinW * spinW + s.tail.x * spinA} * (s.kind == 3 ? .10f : s.kind == 0 || s.kind == 1 ? .062f : .10f)) * h; s.tail += s.vel * h;
+        V3 old = s.tail; s.vel += ((T - s.tail) * s.k - s.vel * s.c - acc * (s.kind == 3 && film_ ? 0 : .85f) + (s.right ? flick : V3{}) + V3{s.tail.x * spinW * spinW - s.tail.z * spinA, 0, s.tail.z * spinW * spinW + s.tail.x * spinA} * (s.kind == 3 ? .10f : s.kind == 0 || s.kind == 1 ? .062f : .10f)) * h; s.tail += s.vel * h;
         V3 t = norm(s.tail - P); float cosA = dot(t, dir), lim = std::cos(s.maxA * D2R); if (cosA < lim) { V3 o = t - dir * cosA; float ol = len(o); if (ol > 1e-5f) t = dir * lim + o * (std::sin(s.maxA * D2R) / ol); }
         s.tail = P + t * s.L; V3 rt = rest[s.b] + s.d0; // 쉬는 자세에서의 끝
         if (s.kind == 0) { V3 q = rot(cInv, s.tail - pos[B_Chest]) + rest[B_Chest]; float lim_ = rt.z + .012f + .10f * smooth(1.52f, 1.62f, q.y); if (q.z > lim_) { q.z = lim_; s.tail = pos[B_Chest] + rot(g[B_Chest], q - rest[B_Chest]); } }
