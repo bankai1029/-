@@ -42,6 +42,12 @@ def who():
 def front(): return (re.search(r"(?:mResumedActivity|topResumedActivity|ResumedActivity)[^\n]*? ([\w.]+)/", sh("dumpsys activity activities")) or ["", ""])[1]
 def seen(im, name, box, least=.03):
     k = hair(im, box); print("보임" if k > least else "안 보임!", name, f"{k:.3f}", flush=True); k > least or bad.append(name)
+def want(name, ok, wait=0.0, tries=5):
+    """ok(그림) 이 될 때까지 다시 찍음. 새 안드로이드의 가상 폰은 앱으로 돌아올 때 첫 화면이 5초 넘게 까말 때가 있음"""
+    for k in range(tries):
+        i = shot(name, wait if k == 0 else 2)
+        if ok(i): break
+    return i
 def windows():
     x = sh("dumpsys window windows"); o = {}
     for q in re.finditer(r"Window #\d+ Window\{\S+ \S+ ([^}]*)\}:(.*?)(?=\n  Window #|\Z)", x, re.S):
@@ -198,7 +204,7 @@ press("대화하려면 Gemini 키 넣기", "~Gemini"); shot("key_sheet", 1.5)
 press("여기에 키 붙여넣기"); sh("input text test-key-not-real"); time.sleep(1); press("확인하고 저장"); shot("key_bad", 6)
 sh("input keyevent 4"); time.sleep(1); sh("input keyevent 4"); time.sleep(1)
 sh(f"am start -n {P}/.MainActivity"); time.sleep(3)
-film("home_kiss", 11, lambda: press("Claude 열기", wait=0)); shot("home_kiss_after", 1); sh("input keyevent 3"); time.sleep(1); sh(f"am start -n {P}/.MainActivity"); seen(shot("home_back", 3), "뽀뽀하고 돌아온 방", (W * .16, H * .14, W * .56, H * .40))
+film("home_kiss", 11, lambda: press("Claude 열기", wait=0)); shot("home_kiss_after", 1); sh("input keyevent 3"); time.sleep(1); sh(f"am start -n {P}/.MainActivity"); rb = (W * .16, H * .14, W * .56, H * .40); seen(want("home_back", lambda i: hair(i, rb) > .03, 3), "뽀뽀하고 돌아온 방", rb)
 
 # 포즈
 def strip(name):
@@ -264,12 +270,12 @@ sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19");
 
 # ───────── 제미짱과 교대 ─────────
 prefs(boot=True, floating=False, fx=.80, fy=.90, size=250, who=0, usage=0); sh(f"am start -n {P}/.MainActivity"); time.sleep(7); room = (W * .16, H * .14, W * .56, H * .40)
-film("swap_home", 18, lambda: press("제미짱과 교대", wait=0), rows=3); time.sleep(2); i = shot("gem_home"); check(who() == 1 and blue(i, room) > .03 and hair(i, room) < .02, f"앱에서 제미짱으로 교대 {blue(i, room):.3f} {hair(i, room):.3f}"); check(not press("신발 벗기", must=False), "제미짱일 때는 신발 단추가 없음")
+film("swap_home", 18, lambda: press("제미짱과 교대", wait=0), rows=3); i = want("gem_home", lambda i: blue(i, room) > .03, 2); check(who() == 1 and blue(i, room) > .03 and hair(i, room) < .02, f"앱에서 제미짱으로 교대 {blue(i, room):.3f} {hair(i, room):.3f}"); check(not press("신발 벗기", must=False), "제미짱일 때는 신발 단추가 없음")
 tap(W * .36, H * .165); shot("gem_tap", 2.5); press("포즈"); shot("gem_pose", 6); strip("쪼그려 앉기"); shot("gem_squat", 2.5); strip("알아서"); time.sleep(1); sh("input keyevent 4"); time.sleep(3); press("설정"); i = shot("gem_settings", 1.5); sh("input keyevent 4"); time.sleep(2)
-film("swipe_home", 16, lambda: press("Gemini 열기", wait=0), rows=3); check(front() != P, "앱에서 화면을 넘기며 엶 " + front()); shot("swipe_home_after", 1); sh("input keyevent 3"); time.sleep(1); sh(f"am start -n {P}/.MainActivity"); i = shot("gem_back", 4); check(blue(i, room) > .03, "화면 넘기고 돌아온 방")
-if "WallService" in sh("dumpsys wallpaper"): sh("input keyevent 3"); i = shot("gem_wall", 6); check(blue(i, (W * .14, H * .34, W * .60, H * .52)) > .02, f"배경화면도 제미짱으로 {blue(i, (W * .14, H * .34, W * .60, H * .52)):.3f}"); sh(f"am start -n {P}/.MainActivity"); time.sleep(4)
-press("화면에 띄우기"); i = shot("gem_float", 8); check(blue(i, head()) > .03, f"제미짱 띄우기 {blue(i, head()):.3f}"); poke(); shot("gem_menu"); film("swipe", 12, lambda: menu("Gemini"), rows=3); i = shot("swipe_after", 1); check(window("클로드짱 무대") is None and front() not in (P, "") and blue(i, head()) > .03, "화면을 넘기며 열고 제자리로 " + front())
-sh("input keyevent 3"); time.sleep(3); w0 = window("클로드짱"); poke(); x, y = body(); film("swap", 11, lambda: menu("교대"), rows=3, crop=(int(max(0, x - .75 * m)), int(y - 2.1 * m), W, int(y + .15 * m))); i = shot("swap_after", 1.5); check(who() == 0 and hair(i, head()) > .03 and blue(i, head()) < .02, f"띄운 채로 교대 {hair(i, head()):.3f} {blue(i, head()):.3f}"); print("창", w0, "→", window("클로드짱"), flush=True)
+film("swipe_home", 16, lambda: press("Gemini 열기", wait=0), rows=3); check(front() != P, "앱에서 화면을 넘기며 엶 " + front()); shot("swipe_home_after", 1); sh("input keyevent 3"); time.sleep(1); sh(f"am start -n {P}/.MainActivity"); i = want("gem_back", lambda i: blue(i, room) > .03, 4); check(blue(i, room) > .03, "화면 넘기고 돌아온 방")
+if "WallService" in sh("dumpsys wallpaper"): sh("input keyevent 3"); i = want("gem_wall", lambda i: blue(i, (W * .14, H * .34, W * .60, H * .52)) > .02, 6); check(blue(i, (W * .14, H * .34, W * .60, H * .52)) > .02, f"배경화면도 제미짱으로 {blue(i, (W * .14, H * .34, W * .60, H * .52)):.3f}"); sh(f"am start -n {P}/.MainActivity"); time.sleep(4)
+press("화면에 띄우기"); i = want("gem_float", lambda i: blue(i, head()) > .03, 8); check(blue(i, head()) > .03, f"제미짱 띄우기 {blue(i, head()):.3f}"); poke(); shot("gem_menu"); film("swipe", 12, lambda: menu("Gemini"), rows=3); i = want("swipe_after", lambda i: window("클로드짱 무대") is None and blue(i, head()) > .03, 1); check(window("클로드짱 무대") is None and front() not in (P, "") and blue(i, head()) > .03, "화면을 넘기며 열고 제자리로 " + front())
+sh("input keyevent 3"); time.sleep(3); w0 = window("클로드짱"); poke(); x, y = body(); film("swap", 11, lambda: menu("교대"), rows=3, crop=(int(max(0, x - .75 * m)), int(y - 2.1 * m), W, int(y + .15 * m))); i = want("swap_after", lambda i: hair(i, head()) > .03, 1.5); check(who() == 0 and hair(i, head()) > .03 and blue(i, head()) < .02, f"띄운 채로 교대 {hair(i, head()):.3f} {blue(i, head()):.3f}"); print("창", w0, "→", window("클로드짱"), flush=True)
 poke(); menu("설정"); time.sleep(2); press("제미짱"); i = shot("swap_settings", 4); check(who() == 1, "설정에서 교대"); press("클로드짱"); time.sleep(4); check(who() == 0, "설정에서 다시 교대"); sh("input keyevent 3"); time.sleep(3)
 
 # 눈에 보이는 몸만 반응하는지: 창 안의 빈 곳(다리 옆, 머리 옆)은 눌러도 조용하고, 몸은 반응
