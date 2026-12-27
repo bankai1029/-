@@ -1,13 +1,13 @@
-name: APK 빌드
+name: 실험
 
 on:
   push:
-    branches: [main]
+    branches: [lab]
     paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 concurrency:
-  group: build
+  group: lab
   cancel-in-progress: true
 
 permissions:
@@ -27,8 +27,8 @@ jobs:
           gradle-version: "8.7"
       - name: 폰이 버벅여도 몸이 안 튀는지 계산으로 확인
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq libgles-dev > /dev/null; cd host
-          g++ -std=c++17 -O2 lag_test.cpp ../app/src/main/cpp/{render,rig,act,pose}.cpp -o /tmp/lag_test -lGLESv2 -lpthread && /tmp/lag_test ../app/src/main/assets/chara && /tmp/lag_test ../app/src/main/assets/gem
+          sudo apt-get update -qq && sudo apt-get install -y -qq libgles-dev libegl-dev > /dev/null; cd host
+          g++ -std=c++17 -O2 lag_test.cpp ../app/src/main/cpp/{render,rig,act,pose,film}.cpp -o /tmp/lag_test -lGLESv2 -lEGL -lpthread && /tmp/lag_test ../app/src/main/assets/chara && /tmp/lag_test ../app/src/main/assets/gem
       - name: 안드로이드 도구 준비
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018" "cmake;3.22.1" > /dev/null
       - name: 빌드
@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v6
-      - run: bash host/eye_check.sh
+      - run: lscpu | head -20; bash host/eye_check.sh tools/abstract.jpg docs/screens.jpg lab_img/*; bash host/eye_check.sh tools/abstract.jpg docs/screens.jpg lab_img/* | tail -1
 
   # 가상 폰에 깔아서 실제로 눌러 보고 화면을 찍음
   screens:
@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34, 36, "37.0"]
+        api: [34, 36]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -91,20 +91,3 @@ jobs:
           name: shots-${{ matrix.api }}
           path: shots
 
-  release:
-    needs: [build, eye, screens]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
-        with:
-          name: apk
-          path: out
-      - name: 최신 APK 올리기
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest out/claudechan.apk --target "$GITHUB_SHA" --latest --title "클로드짱 최신 버전" --notes "아래 claudechan.apk 를 받아 설치하세요. 이미 깔려 있으면 덮어쓰기로 업데이트됩니다."

@@ -83,7 +83,7 @@ class MainActivity : Activity(), Body {
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); handle(i) }
     private fun handle(i: Intent) { if (i.action == ShortcutActivity.FLOAT) h.postDelayed({ if (!FloatService.running) toggleFloat() }, 700) else if (i.action == TALK) h.postDelayed({ if (p.key.isEmpty()) needKey() else { ed.requestFocus(); getSystemService(InputMethodManager::class.java).showSoftInput(ed, 0) } }, 600) else if (i.action == CLAUDE || i.action == GEMINI) { val w = if (i.action == GEMINI) Who.GEM else Who.CLAUDE; i.action = null; if (w == p.who) { quick = true; waitReady(0) } else Launch.home(this, w) } }
-    /** 앱 아이콘 바로가기로 왔을 때: 화면에 나오는 대로 뽀뽀하거나 화면을 넘기고 앱을 엶 */
+    /** 앱 아이콘 바로가기로 왔을 때: 화면에 나오는 대로 앱을 여는 장면을 보여 줌 */
     private var quick = false
     private fun waitReady(n: Int) { if (isFinishing) return; if (n > 40 || stage.failed) { quick = false; Launch.home(this, p.who); return }; if (view.alpha < .9f || !stage.visible || stage.who != p.who || brain.swapping) h.postDelayed({ waitReady(n + 1) }, 80) else { quick = false; brain.openHome() } }
 
@@ -118,7 +118,7 @@ class MainActivity : Activity(), Body {
     private fun show(pop: Boolean) { bub.animate().cancel(); bub.visibility = View.VISIBLE; if (pop) { bub.alpha = 0f; bub.pivotX = 0f; bub.pivotY = bub.measuredHeight * bub.tailAt; bub.scaleX = .86f; bub.scaleY = .86f }; bub.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(150).start() }
     override fun hideBubble() { bub.animate().cancel(); bub.animate().alpha(0f).setDuration(160).withEndAction { bub.visibility = View.INVISIBLE }.start() }
 
-    // ───────── 뽀뽀와 화면 넘기기 ─────────
+    // ───────── 자기 앱을 여는 장면 ─────────
     private var kissing = false
     private fun clear(on: Boolean) { val a = if (on) 0f else 1f; listOf(bar, side, top).forEach { it.animate().alpha(a).setDuration(180).start() } }
     override fun kiss(then: () -> Unit) {
@@ -127,12 +127,12 @@ class MainActivity : Activity(), Body {
         stage.at(Act.KISS, 1.08f) { if (kissing) { brain.buzz(16); fx.kiss(root.width * .5f, root.height * .60f) } }; stage.at(Act.KISS, 1.42f) { then() }
         stage.at(Act.KISS, 1.95f) { if (kissing) { stage.fly(Fly.HOME); stage.landed { if (kissing) { settle(); if (!Poses.low(p)) stage.play(Act.LAND); if (!isPaused) brain.kissed() } } } }
     }
-    /** 화면을 옆으로 쓱 넘기고, 다 덮였을 때 앱을 엶 */
-    override fun swipe(then: () -> Unit) {
+    /** Gemini 를 여는 장면. 새 앱이 이 화면 위로 올라오므로, 번쩍하기 바로 앞에서 엶 */
+    override fun fall(then: () -> Unit) {
         if (kissing || brain.swapping) return
-        kissing = true; hideKeyboard(); brain.dismiss(); clear(true); stage.mood(Mood.SMUG, .5f, 3.4f); stage.play(Act.SWIPE); stage.fly(Fly.SWIPE); stage.rush(4600)
-        stage.at(Act.SWIPE, .68f) { if (kissing) brain.buzz(14) }; stage.at(Act.SWIPE, 1.07f) { then() }
-        stage.at(Act.SWIPE, 2.0f) { if (kissing) { stage.cmd(Native.REVEAL); stage.fly(Fly.HOME); stage.landed { if (kissing) { settle(); if (!isPaused) brain.kissed() } } } }
+        kissing = true; hideKeyboard(); brain.dismiss(); clear(true); stage.mood(Mood.SMUG, .3f, 3f); stage.play(Act.FALL); stage.rush(8000)
+        stage.at(Act.FALL, 1.05f) { if (kissing) brain.buzz(30) }; stage.at(Act.FALL, 2.16f) { then() }
+        stage.at(Act.FALL, 2.30f) { if (kissing) { stage.cmd(Native.REVEAL); h.postDelayed({ if (kissing) stage.landed { if (kissing) { settle(); if (!isPaused) brain.kissed() } } }, 300) } }
     }
     private var isPaused = true
     private fun settle() { kissing = false; clear(false) }

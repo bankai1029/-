@@ -32,6 +32,9 @@ FN(void, frame)(JNIEnv*, jobject, jlong h, jint w, jint hh, jfloat ox, jfloat oy
 }
 // 움직임은 그대로 두고 다른 곳에 한 번 더 그림
 FN(void, redraw)(JNIEnv*, jobject, jlong h, jint w, jint hh, jfloat ox, jfloat oy, jfloat ppm) { E->resize(w, hh); E->place(ox, oy, ppm); E->draw(true); }
+// 따로 둔 그림에 그려 두었다가(frameTo) 얇은 창들에 나눠 붙임(paste)
+FN(jboolean, frameTo)(JNIEnv*, jobject, jlong h, jint w, jint hh, jfloat ox, jfloat oy, jfloat ppm, jfloat dt) { E->resize(w, hh); E->place(ox, oy, ppm); E->update(dt); return E->drawInto(); }
+FN(void, paste)(JNIEnv*, jobject, jlong h, jint w, jint hh, jfloat x, jfloat y, jfloat sw, jfloat sh) { E->paste(w, hh, x, y, sw, sh); }
 // 투명하게 지우기만 함
 FN(void, blank)(JNIEnv*, jobject, jlong h, jint w, jint hh) { E->resize(w, hh); E->clear(); }
 FN(void, cmd)(JNIEnv*, jobject, jlong h, jint op, jfloat a, jfloat b, jfloat c) {
@@ -47,7 +50,7 @@ FN(void, cmd)(JNIEnv*, jobject, jlong h, jint op, jfloat a, jfloat b, jfloat c) 
     case 8: e->shoes(a > 0); break;
     case 9: e->tint(a, b, c); break;
     case 10: e->energy(a); break;
-    case 11: e->shadow(a); break;
+    case 11: e->shadow(a, b > 0); break;
     case 12: e->hush(); break;
     case 13: e->show(a > 0); break;
     case 14: e->camera(a, b); break;
@@ -57,6 +60,7 @@ FN(void, cmd)(JNIEnv*, jobject, jlong h, jint op, jfloat a, jfloat b, jfloat c) 
     case 18: e->aim(a, b, c); break;
     case 19: e->heat(a); break;
     case 20: e->reveal(); break;
+    case 21: e->nudge((int)a, b); break;
     }
 }
 FN(void, speak)(JNIEnv* env, jobject, jlong h, jstring s, jfloat unit) { const char* c = env->GetStringUTFChars(s, nullptr); E->speak(c, unit); env->ReleaseStringUTFChars(s, c); }
@@ -67,6 +71,10 @@ FN(jboolean, flying)(JNIEnv*, jobject, jlong h) { return E->flying(); }
 // 교대하려고 도는 중에 옆모습이 됨
 FN(jboolean, turned)(JNIEnv*, jobject, jlong h) { return E->turned(); }
 FN(jboolean, calm)(JNIEnv*, jobject, jlong h) { return E->calm(); }
+// 평소 차지하는 자리 밖으로 몸이 나갈 수 있는 중인지, 지금 쉬는 자세가 몇 번인지
+FN(jboolean, stirring)(JNIEnv*, jobject, jlong h) { return E->stirring(); }
+FN(jfloat, duration)(JNIEnv*, jobject, jint act) { return Engine::duration(act); }
+FN(jint, stance)(JNIEnv*, jobject, jlong h) { return E->stance(); }
 FN(void, head)(JNIEnv* env, jobject, jlong h, jfloatArray o) { float v[3]; E->head(v[0], v[1], v[2]); env->SetFloatArrayRegion(o, 0, 3, v); }
 FN(jint, poseSize)(JNIEnv*, jobject) { return POSE_N; }
 FN(jint, poseCount)(JNIEnv*, jobject) { return Engine::presets(); }

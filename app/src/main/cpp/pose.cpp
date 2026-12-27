@@ -5,8 +5,8 @@ static const int UA[2] = {B_UpperArm_L, B_UpperArm_R}, LA[2] = {B_LowerArm_L, B_
 static const int MID[2] = {B_Middle3_L, B_Middle3_R}, FR[3] = {B_Chest, B_Head, B_Hips};
 
 static Pose stand() { Pose p{}; p.f[0] = {.004f, 0, .004f, 7, 0, 0}; p.f[1] = {-.004f, 0, -.012f, -9, 0, 0}; p.hipY = -.009f; p.spP = .3f; p.chP = -1; for (int s = 0; s < 2; s++) p.a[s] = restHand(s); return p; }
-// 한쪽 다리에 기대 선 자세. k: 1 이면 왼쪽(화면 오른쪽) 다리에 무게
-static void lean(Pose& p, float k) { p.hipX = .020f * k; p.hipR = -3.6f * k; p.spR = 3.0f * k; p.chR = 1.4f * k; p.hipYaw = 3 * k; p.spYaw = -2 * k; }
+// 한쪽 다리에 기대 선 자세. k: 1 이면 왼쪽(화면 오른쪽) 다리에 무게. 무게를 실은 쪽 골반이 올라가고, 어깨는 반대로 기움
+static void lean(Pose& p, float k) { p.hipX = .028f * k; p.hipY -= .006f * std::fabs(k); p.hipR = 4.2f * k; p.spR = -5.6f * k; p.chR = -2.2f * k; p.nkR = 3.2f * k; p.hipYaw = 3 * k; p.spYaw = -2 * k; }
 
 int Engine::presets() { return 13; }
 Pose Engine::preset(int id, int who) {
@@ -58,10 +58,12 @@ Pose Engine::preset(int id, int who) {
 
 void Engine::pose(int id, bool now) {
     if (id != POSE_CUSTOM && (id < 0 || id > presets())) id = 0;
+    if (now) snap_ = true;
     if (id == 0) { pose_ = 0; if (now) poseK = 0; return; }
+    poseN_++;
     Pose cur_ = lerpStruct(from_, to_, smooth(0, 1, poseT)); if (id != POSE_CUSTOM) to_ = preset(id, who_); from_ = poseK > .01f ? cur_ : to_; poseT = now || poseK <= .01f ? 1 : 0; pose_ = id; if (now) { poseK = 1; from_ = to_; }
 }
-void Engine::custom(const float* v) { Pose cur_ = lerpStruct(from_, to_, smooth(0, 1, poseT)); memcpy(&to_, v, sizeof to_); from_ = edit_ || poseK <= .01f ? to_ : cur_; poseT = edit_ || poseK <= .01f ? 1 : 0; pose_ = POSE_CUSTOM; if (edit_) poseK = 1; }
+void Engine::custom(const float* v) { if (!edit_) poseN_++; Pose cur_ = lerpStruct(from_, to_, smooth(0, 1, poseT)); memcpy(&to_, v, sizeof to_); from_ = edit_ || poseK <= .01f ? to_ : cur_; poseT = edit_ || poseK <= .01f ? 1 : 0; pose_ = POSE_CUSTOM; if (edit_) poseK = 1; }
 
 static Ctl still(const Pose& p) {
     Ctl c{}; for (int s = 0; s < 2; s++) { c.a[s] = p.a[s]; c.f[s] = p.f[s]; }

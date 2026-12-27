@@ -26,7 +26,10 @@ class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap:
     var arrange: (Int, Int) -> Spot? = { w, h -> val k = h * .93f / 1.80f; Spot(w / 2f, h * .035f, k) }
     private var s: Surface? = null
     /** 뷰 크기 대비 실제로 그리는 크기 */
-    private var k = 1f
+    var k = 1f
+        private set
+    /** 실제로 그리는 크기를 직접 정함 (얇은 창을 큰 창과 똑같이 맞출 때) */
+    var zoom = 0f
     private var frames = 0
     private val waits = ArrayList<Pair<Int, () -> Unit>>()
     private var blank: (() -> Unit)? = null
@@ -37,7 +40,7 @@ class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap:
     fun rearrange() { if (width > 0) arrange(width, height)?.let { put(it) } }
 
     private fun fit(st: SurfaceTexture, w: Int, h: Int) {
-        k = if (cap > 0 && max(w, h) > cap) cap / max(w, h).toFloat() else 1f; val a = (w * k).toInt(); val b = (h * k).toInt()
+        k = if (zoom > 0) zoom else if (cap > 0 && max(w, h) > cap) cap / max(w, h).toFloat() else 1f; val a = max(1, if (zoom > 0) ceil(w * k).toInt() else (w * k).toInt()); val b = max(1, if (zoom > 0) ceil(h * k).toInt() else (h * k).toInt())
         if (k != 1f) st.setDefaultBufferSize(a, b)
         arrange(w, h)?.let { put(it) }; val f = s ?: Surface(st).also { s = it }; stage.surface(pane, f, a, b)
     }
@@ -56,6 +59,15 @@ class CharaView(ctx: Context, val stage: Stage, val pane: Pane, private val cap:
         fun body(a: Int, c: Int) = a in 0 until w && c in 0 until h && Color.alpha(b.getPixel(a, c)) > 150   // 발밑 그림자는 흐려서 안 걸림
         for (j in -n..n) for (i in -n..n) if (i * i + j * j <= r * r + 1 && body(cx + i, cy + j)) return true
         val g = 1..ceil(gap * z).toInt(); return g.any { body(cx - it, cy) } && g.any { body(cx + it, cy) }
+    }
+
+    /** 지금 보이는 그림의 줄마다 몸이 시작하고 끝나는 x (뷰 기준 px). 줄은 높이를 360칸쯤으로 나눈 것. 빈 줄은 시작이 끝보다 큼 */
+    fun rows(): Pair<FloatArray, FloatArray>? {
+        if (!isAvailable || width < 1 || height < 1) return null
+        val z = min(1f, 360f / max(width, height)); val w = max(1, (width * z).toInt()); val h = max(1, (height * z).toInt()); val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); try { getBitmap(b) } catch (e: Exception) { return null }
+        val p = IntArray(w * h); b.getPixels(p, 0, w, 0, 0, w, h); b.recycle(); val lo = FloatArray(h) { 1f }; val hi = FloatArray(h) { 0f }; val q = width.toFloat() / w
+        for (y in 0 until h) { var a = -1; var c = -1; for (x in 0 until w) if (Color.alpha(p[y * w + x]) > 60) { if (a < 0) a = x; c = x }; if (a >= 0) { lo[y] = a * q; hi[y] = (c + 1) * q } }
+        return lo to hi
     }
 
     /** 새 그림이 n 번 화면에 나간 뒤에 실행 */
@@ -152,7 +164,7 @@ class Toucher(ctx: Context, private val stage: Stage, private val cb: Callback, 
                 if (!down) return true
                 down = false; far = false; cb.onFinger(false); main.removeCallbacks(longPress)
                 when (mode) {
-                    0 -> if (e.actionMasked == MotionEvent.ACTION_UP && hypot(e.rawX - rx, e.rawY - ry) <= slop) cb.onTap(part)
+                    0 -> if (e.actionMasked == MotionEvent.ACTION_UP && hypot(e.rawX - rx, e.rawY - ry) <= slop) { if (part != Part.NONE) stage.nudge(part, e.x); cb.onTap(part) }
                     1 -> { stage.cmd(Native.PAT, 0f); cb.onPat(false, e.eventTime - t0) }
                     2 -> { val dx = e.rawX - rx; val dy = e.rawY - ry; if (dx != 0f || dy != 0f) cb.onDrag(dx, dy, 0f, 0f); main.removeCallbacks(still); stage.cmd(Native.SHOVE, 0f, 0f); stage.cmd(Native.GRAB, 0f); cb.onDrop() }
                     3 -> cb.onPinchEnd()
