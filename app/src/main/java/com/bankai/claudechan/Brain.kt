@@ -184,7 +184,7 @@ class Brain(private val b: Body, private val place: Place) : Toucher.Callback {
     }
     private fun arrive(to: Who, lead: Boolean) {
         trading = false; if (!lead && p.who != to) { catchUp(); return }       // 그사이에 또 바뀜
-        val first = to == Who.GEM && !p.sp.getBoolean("metGem", false); if (lead) p.who = to; if (first) p.sp.edit().putBoolean("metGem", true).apply(); buzz(18); b.changed(); applyMotion(); touched = now; nextAct = now + 9000
+        val first = to == Who.GEM && !p.sp.getBoolean("metGem", false); if (lead) p.who = to; if (first) p.sp.edit().putBoolean("metGem", true).apply(); buzz(18); applyMotion(); b.changed(); touched = now; nextAct = now + 9000
         Poses.measure(b.stage, p) { b.posed() }
         h.postDelayed({ if (on && !occupied() && p.who == to) say(if (first) Lines.hello() else Lines.swapped()) }, 900)
     }

@@ -105,6 +105,8 @@ class WallService : WallpaperService() {
             val o = FloatService.running && !isPreview; if (o == out) return
             out = o; stage.cmd(Native.SHOW, if (o) 0f else 1f); if (o) { brain.stop(); stage.fps = 2; stage.calmFps = 2 } else { brain.applyMotion(); if (shownNow) { brain.start(false); brain.catchUp() } }
         }
+        /** 새로 온 사람은 늘 보이는 채로 오므로, 둥둥 창으로 나가 있는 중이면 다시 비워 둠 */
+        override fun changed() { stage.cmd(Native.SHOW, if (out) 0f else 1f); if (out) { stage.fps = 2; stage.calmFps = 2 } }
         override fun onTouchEvent(e: MotionEvent) { if (!out) touch.onTouch(e) }
         override fun onOffsetsChanged(x: Float, y: Float, xs: Float, ys: Float, xp: Int, yp: Int) { val n = if (xs <= 0f || xs >= 1f) .5f else x; if (n != off) { off = n; stage.rush(300); cover() } }
         override fun onSharedPreferenceChanged(s: SharedPreferences?, k: String?) {

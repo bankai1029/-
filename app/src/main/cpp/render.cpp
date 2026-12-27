@@ -82,7 +82,7 @@ void main() {
     highp float r = fract(sin(dot(c, vec2(127.1, 311.7)) + t * 74.7) * 4375.85), w = x * .55 + y * .75;
     vec3 a = mix(vec3(.10, .13, .34), vec3(.20, .43, .96), smoothstep(-.1, .75, w)); a = mix(a, vec3(.62, .56, .98), smoothstep(.55, 1.15, w)); a += (r - .5) * .10 + .05 * cos(6.2832 * (vec3(0., .33, .67) + r + x * .7));
     float e = exp(-x * 30.), b = exp(-max(0., uT - x) * 30.); a = mix(a, vec3(.93, .96, 1.), clamp(e * .95 + b * .9, 0., 1.));   // 양쪽 가장자리의 빛
-    float in_ = step(0., x) * step(x, uT), out_ = (1. - step(0., x)) * .20 * exp(x * 34.) + step(uT, x) * .20 * exp((uT - x) * 34.); o = vec4(a * in_, in_ + out_ * (1. - in_)) * uA; }
+    float in_ = step(0., x) * step(x, uT), out_ = (1. - step(0., x)) * .20 * exp(min(0., x * 34.)) + step(uT, x) * .20 * exp(min(0., (uT - x) * 34.)); o = vec4(a * in_, in_ + out_ * (1. - in_)) * uA; }
   else { float d = 1. - length(vP); o = vec4(0., 0., 0., uA * smoothstep(0., .85, d)); }
 }
 )";
