@@ -32,6 +32,14 @@ def hair(im, box):
     """머리카락 색이 차지하는 비율"""
     a = np.asarray(im.crop([int(v) for v in box])).astype(int); r, g, b = a[..., 0], a[..., 1], a[..., 2]
     return float(((r > 165) & (r < 235) & (g > 85) & (g < 150) & (b > 60) & (b < 120) & (r - b > 70)).mean())
+def blue(im, box):
+    """제미짱 머리카락 색이 차지하는 비율"""
+    a = np.asarray(im.crop([int(v) for v in box])).astype(int); r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    return float(((b > 165) & (b - r > 85) & (b - g > 35) & (g > r + 10)).mean())
+def who():
+    """나와 있는 사람: 0 클로드짱, 1 제미짱"""
+    q = re.search(r'name="who" value="(\d)"', sh(f"cat /data/data/{P}/shared_prefs/claudechan.xml")); return int(q[1]) if q else 0
+def front(): return (re.search(r"(?:mResumedActivity|topResumedActivity|ResumedActivity)[^\n]*? ([\w.]+)/", sh("dumpsys activity activities")) or ["", ""])[1]
 def seen(im, name, box, least=.03):
     k = hair(im, box); print("보임" if k > least else "안 보임!", name, f"{k:.3f}", flush=True); k > least or bad.append(name)
 def windows():
@@ -45,7 +53,7 @@ def window(title): return windows().get(title)
 apps = 0; guard = False
 def menu(name):
     """메뉴에서 이름으로 단추를 누름"""
-    items = ["말 걸기", "화면 묻기", "Claude"] + ["앱"] * apps + ["포즈"] + (["눈"] if guard else []) + ["신발", "설정", "들어가기"]; b = window("클로드짱 메뉴")
+    items = ["말 걸기", "화면 묻기", ("Claude", "Gemini")[who()], "교대"] + ["앱"] * apps + ["포즈"] + (["눈"] if guard else []) + ["신발"] * (who() == 0) + ["설정", "들어가기"]; b = window("클로드짱 메뉴")
     if not b: print("메뉴 없음", flush=True); bad.append("메뉴 " + name); return False
     cw, ch = 58 * D, 54 * D; cols = max(1, round((b[2] - b[0] - 10 * D) / cw)); i = items.index(name); tap(b[0] + 5 * D + (i % cols + .5) * cw, b[1] + 6 * D + (i // cols + .5) * ch); time.sleep(1); return True
 def tap(x, y): sh(f"input tap {int(x)} {int(y)}")
@@ -195,7 +203,7 @@ film("home_kiss", 11, lambda: press("Claude 열기", wait=0)); shot("home_kiss_a
 # 포즈
 def strip(name):
     """옆으로 넘기며 포즈를 찾아 누름"""
-    for d in (0, 1, 1, 1, 1, -1, -1, -1, -1, -1):
+    for d in (0, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1):
         if d: sh(f"input swipe {600 if d > 0 else 150} 1330 {150 if d > 0 else 600} 1330 700"); time.sleep(.8)
         b = next((x[3] for x in nodes() if x[1] == name), None)
         if b and b[0] >= 0 and b[2] <= W and b[2] - b[0] > 140: tap((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); time.sleep(1); return True
@@ -253,6 +261,16 @@ if prefs(boot=True, floating=True, size=250, fx=.84, fy=.86, pose=12, poseBox="0
     film("kiss", 10, lambda: menu("Claude"), rows=3); shot("kiss_after", 1); check(window("클로드짱 무대") is None, "뽀뽀 뒤 큰 무대가 치워짐"); sh("input keyevent 3"); time.sleep(2)
 prefs(pose=0, poseBox=""); boot(); time.sleep(8)
 sh("dumpsys battery unplug"); time.sleep(1); sh("dumpsys battery set level 19"); shot("float_low", 4); sh("dumpsys battery reset"); time.sleep(2)
+
+# ───────── 제미짱과 교대 ─────────
+prefs(boot=True, floating=False, fx=.80, fy=.90, size=250, who=0, usage=0); sh(f"am start -n {P}/.MainActivity"); time.sleep(7); room = (W * .16, H * .14, W * .56, H * .40)
+film("swap_home", 18, lambda: press("제미짱과 교대", wait=0), rows=3); time.sleep(2); i = shot("gem_home"); check(who() == 1 and blue(i, room) > .03 and hair(i, room) < .02, f"앱에서 제미짱으로 교대 {blue(i, room):.3f} {hair(i, room):.3f}"); check(not press("신발 벗기", must=False), "제미짱일 때는 신발 단추가 없음")
+tap(W * .36, H * .165); shot("gem_tap", 2.5); press("포즈"); shot("gem_pose", 6); strip("쪼그려 앉기"); shot("gem_squat", 2.5); strip("알아서"); time.sleep(1); sh("input keyevent 4"); time.sleep(3); press("설정"); i = shot("gem_settings", 1.5); sh("input keyevent 4"); time.sleep(2)
+film("swipe_home", 16, lambda: press("Gemini 열기", wait=0), rows=3); check(front() != P, "앱에서 화면을 넘기며 엶 " + front()); shot("swipe_home_after", 1); sh("input keyevent 3"); time.sleep(1); sh(f"am start -n {P}/.MainActivity"); i = shot("gem_back", 4); check(blue(i, room) > .03, "화면 넘기고 돌아온 방")
+if "WallService" in sh("dumpsys wallpaper"): sh("input keyevent 3"); i = shot("gem_wall", 6); check(blue(i, (W * .14, H * .34, W * .60, H * .52)) > .02, f"배경화면도 제미짱으로 {blue(i, (W * .14, H * .34, W * .60, H * .52)):.3f}"); sh(f"am start -n {P}/.MainActivity"); time.sleep(4)
+press("화면에 띄우기"); i = shot("gem_float", 8); check(blue(i, head()) > .03, f"제미짱 띄우기 {blue(i, head()):.3f}"); poke(); shot("gem_menu"); film("swipe", 12, lambda: menu("Gemini"), rows=3); i = shot("swipe_after", 1); check(window("클로드짱 무대") is None and front() not in (P, "") and blue(i, head()) > .03, "화면을 넘기며 열고 제자리로 " + front())
+sh("input keyevent 3"); time.sleep(3); w0 = window("클로드짱"); poke(); x, y = body(); film("swap", 11, lambda: menu("교대"), rows=3, crop=(int(max(0, x - .75 * m)), int(y - 2.1 * m), W, int(y + .15 * m))); i = shot("swap_after", 1.5); check(who() == 0 and hair(i, head()) > .03 and blue(i, head()) < .02, f"띄운 채로 교대 {hair(i, head()):.3f} {blue(i, head()):.3f}"); print("창", w0, "→", window("클로드짱"), flush=True)
+poke(); menu("설정"); time.sleep(2); press("제미짱"); i = shot("swap_settings", 4); check(who() == 1, "설정에서 교대"); press("클로드짱"); time.sleep(4); check(who() == 0, "설정에서 다시 교대"); sh("input keyevent 3"); time.sleep(3)
 
 # 눈에 보이는 몸만 반응하는지: 창 안의 빈 곳(다리 옆, 머리 옆)은 눌러도 조용하고, 몸은 반응
 prefs(boot=True, floating=True, fx=.70, fy=.95, pose=0, poseBox="", size=250); boot(); time.sleep(9); x, y = body()
@@ -351,6 +369,7 @@ t0 = time.time(); T["그림 전용 기준"] = appear("그림 전용 기준", scr
 Web.top = 1; time.sleep(1); T["맨 위 그림"] = appear("맨 위 그림", scroll); shot("block_top", 1.6); Web.now = "plain"; release(0); web(); time.sleep(4); rotate(True, "web_land"); time.sleep(4); T["가로 화면"] = appear("가로 화면", lambda: sh("input swipe 700 400 700 380 100")); i = shot("block_land", 1.8); Web.now = "plain"; time.sleep(.8); tap(i.width / 2 - (152 + 9) * D, i.height - (20 + 23) * D); time.sleep(4); check(window("클로드짱 무대") is None, "가로에서도 단추로 비켜섬"); Web.top = 0; web(); time.sleep(3)
 rotate(False, "portrait_again"); time.sleep(4)
 web(); time.sleep(5); poke(); eye("화면 보는 중 숨기"); shot("eye_hidden_web", .5); check(appear("숨어 있는 동안", limit=8) is None and window("클로드짱 무대") is None, "숨어 있는 동안에는 막지 않음"); Web.now = "plain"; time.sleep(2); eye("화면 보는 중 나오기"); time.sleep(7); T["다시 나온 뒤"] = appear("다시 나온 뒤", scroll); time.sleep(1); Web.now = "plain"; release(0); web(); time.sleep(6)
+poke(); menu("교대"); time.sleep(6); T["제미짱"] = appear("제미짱", scroll); i = shot("block_gem", 1.3); check(who() == 1 and blue(i, (0, 0, W, H * .75)) > .03, "제미짱이 가로막음"); Web.now = "plain"; release(0); web(); time.sleep(5); poke(); menu("교대"); time.sleep(6); web(); time.sleep(4)
 T["움직이는 영상"] = appear("9초째 움직이는 화면", movie); Web.moving = 0; time.sleep(1.2); t0 = time.time(); release(2); shot("block_wrong", 1); check(waitlog("가로막기 시작", t0, 26) is None, "오해라고 하면 같은 그림은 다시 안 막음"); Web.now = "plain"; time.sleep(1)
 print("known", sh(f"ls -l /data/data/{P}/files/known.bin").strip(), flush=True); check(all(v is not None and v < 9 for v in T.values()), "매번 막음 " + " ".join(f"{k} {v * 1000:.0f}ms" if v else f"{k} 못 막음" for k, v in T.items()))
 sh(f"rm -f /data/data/{P}/files/known.bin"); print("알림", re.findall(r"foregroundServiceType=\S+|types=\S+", sh(f"dumpsys activity services {P}"))[:4], flush=True); poke(); shot("eyes_open_menu"); menu("눈"); shot("eyes_off", 2.5)

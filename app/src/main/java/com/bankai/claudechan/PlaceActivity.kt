@@ -15,7 +15,7 @@ import android.view.ScaleGestureDetector
 import android.widget.FrameLayout
 import android.widget.Toast
 
-/** 배경화면에서 클로드짱이 설 자리와 크기, 뒤 사진을 정하는 화면 */
+/** 배경화면에서 설 자리와 크기, 뒤 사진을 정하는 화면 */
 class PlaceActivity : Activity(), Body {
     override val ctx get() = this
     override val stage: Stage get() = view.stage
@@ -41,17 +41,17 @@ class PlaceActivity : Activity(), Body {
             }
             true
         }
-        val tip = text("끌어서 옮기고, 두 손가락으로 크기를 바꾸세요", 13.5f, C.ink).apply { background = round(0xE6FFFCF7.toInt(), dp(18).toFloat()); setPadding(dp(16), dp(10), dp(16), dp(10)) }
+        val tip = text("끌어서 옮기고, 두 손가락으로 크기를 바꾸세요", 13.5f, C.ink).apply { background = round(C.veil(0xE6), dp(18).toFloat()); setPadding(dp(16), dp(10), dp(16), dp(10)) }
         root.addView(tip, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(56) })
         val bar = row { background = round(C.paper, dp(28).toFloat()); setPadding(dp(8), dp(8), dp(8), dp(8)); elevation = dp(8).toFloat() }
-        fun btn(t: String, main: Boolean, f: () -> Unit) = text(t, 14.5f, if (main) C.paper else C.ink, true).apply { gravity = Gravity.CENTER; background = touchable(round(if (main) C.orange else C.cream, dp(20).toFloat()), dp(20).toFloat()); setOnClickListener { f() } }
+        fun btn(t: String, main: Boolean, f: () -> Unit) = text(t, 14.5f, if (main) C.paper else C.ink, true).apply { gravity = Gravity.CENTER; background = touchable(round(if (main) C.accent else C.cream, dp(20).toFloat()), dp(20).toFloat()); setOnClickListener { f() } }
         bar.addView(btn("사진 고르기", false) { pickPhoto() }, lp(0, dp(46), 1f)); bar.addView(btn("배경화면으로 설정", true) { apply() }, lp(0, dp(46), 1.35f) { leftMargin = dp(8) })
         root.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(16), 0, dp(16), dp(28)) }); setContentView(root)
         root.setOnApplyWindowInsetsListener { _, i -> @Suppress("DEPRECATION") val t = i.systemWindowInsetTop; @Suppress("DEPRECATION") val bt = i.systemWindowInsetBottom; (tip.layoutParams as FrameLayout.LayoutParams).topMargin = t + dp(16); (bar.layoutParams as FrameLayout.LayoutParams).bottomMargin = bt + dp(16); tip.requestLayout(); bar.requestLayout(); i }
         if (b == null && p.photo == 0) root.postDelayed({ if (!isFinishing) ask() }, 500)
     }
 
-    private fun ask() = Sheet(this, "뒤에 깔 사진을 골라 주세요", "안드로이드가 지금 쓰는 배경화면 사진을 앱이 직접 읽지 못하게 막고 있어요. 쓰던 배경 사진을 한 번만 골라 주시면 그 위에 클로드짱이 서 있게 돼요. 사진은 폰 밖으로 나가지 않아요.")
+    private fun ask() = Sheet(this, "뒤에 깔 사진을 골라 주세요", "안드로이드가 지금 쓰는 배경화면 사진을 앱이 직접 읽지 못하게 막고 있어요. 쓰던 배경 사진을 한 번만 골라 주시면 그 위에 ${p.who.label}이 서 있게 돼요. 사진은 폰 밖으로 나가지 않아요.")
         .button("사진 고르기", true) { pickPhoto() }.button("사진 없이 할게요", false) {}.show()
 
     @Synchronized private fun picture(): Bitmap = pic ?: Wall.picture(this).let { b -> (if (b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, false)).also { pic = it } }
@@ -74,7 +74,7 @@ class PlaceActivity : Activity(), Body {
         catch (e: Exception) { try { startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)) } catch (e2: Exception) { Toast.makeText(this, "이 폰은 움직이는 배경화면을 지원하지 않아요", Toast.LENGTH_LONG).show() } }
     }
 
-    override fun onResume() { super.onResume(); FloatService.appFront = true; stage.visible = true; brain.start(false) }
+    override fun onResume() { super.onResume(); FloatService.appFront = true; stage.visible = true; brain.start(false); brain.catchUp() }
     override fun onPause() { brain.stop(); stage.visible = false; FloatService.appFront = false; super.onPause() }
     override fun onDestroy() { stage.release(); super.onDestroy() }
     override fun bubble(s: Speech) {}

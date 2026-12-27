@@ -31,7 +31,7 @@ class Pane(show: Boolean) {
 }
 
 /**
- * 클로드짱을 그리는 스레드. 앱 화면·둥둥 창·배경화면이 각각 하나씩 가진다.
+ * 캐릭터를 그리는 스레드. 앱 화면·둥둥 창·배경화면이 각각 하나씩 가진다.
  * 보이지 않으면 완전히 멈추고, 거의 안 움직일 땐 프레임을 낮춰 배터리를 아낀다.
  * 둥둥 모드는 평소에 작은 창(main)에만 그리다가, 크게 움직일 때만 화면 전체 무대(big)로 옮겨 간다.
  */
@@ -46,6 +46,9 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     private var ticking = false
     private var last = 0L
     private val waiting = ArrayList<(Long) -> Unit>()
+    /** 지금 그리는 사람. 설정(Prefs.who)과 다르면 바꿔야 할 때 */
+    @Volatile var who = Prefs(app).who
+        private set
 
     val main = Pane(true)
     val big = Pane(false)
@@ -67,10 +70,47 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
 
     init {
         h.post {
-            val n = Native.create(app.assets)
+            val n = Native.create(app.assets, who.ordinal)
             synchronized(lock) { nat = n }
             if (n == 0L) { failed = true; Log.e("claudechan", "모델을 읽지 못함") }
             kick()
+        }
+    }
+
+    // ───────── 교대 ─────────
+    // 아래 넷은 그리기 스레드에서만 만짐. guest: 불러 두고 아직 안 바꾼 사람, guestGl: 그 사람 그림도 올려 뒀는지
+    private var guest = 0L; private var guestWho = Who.CLAUDE; private var guestGl = false
+    private var leaving: (() -> Unit)? = null; private var leaveBy = 0L
+
+    /** 다른 사람을 불러 둠. 오래 걸리는 일(모델 읽기, 그림 풀기)은 따로 하고, 다 되면 메인 스레드에서 ready */
+    fun summon(to: Who, ready: (Boolean) -> Unit) {
+        val m = Handler(android.os.Looper.getMainLooper())
+        Thread({
+            val n = try { Native.create(app.assets, to.ordinal) } catch (t: Throwable) { Log.e("claudechan", "모델을 읽지 못함", t); 0L }; if (n != 0L) Native.prep(n, maxTex)
+            val ok = n != 0L && h.post {
+                drop(); guest = n; guestWho = to
+                if (glOk) { guestGl = Native.glInit(n, maxTex) }   // 그림까지 미리 올려 둬야 바뀌는 순간에 멈칫하지 않음
+                m.post { ready(true) }
+            }
+            if (!ok) { if (n != 0L) Native.destroy(n); m.post { ready(false) } }
+        }, "summon").start()
+    }
+    private fun drop() { if (guest != 0L) { if (guestGl) Native.glFree(guest); Native.destroy(guest) }; guest = 0L; guestGl = false }
+
+    /**
+     * 불러 둔 사람으로 바꿈. 보이는 중이면 빙글 돌다가 옆모습이 되는 순간에 바뀌고, 이어서 돌면서 들어온다.
+     * dress: 새로 온 사람의 첫 그림을 그리기 전에 입힐 것(그리기 스레드), done: 바뀐 직후(메인 스레드)
+     */
+    fun exchange(dress: (Long) -> Unit, done: () -> Unit) {
+        val m = Handler(android.os.Looper.getMainLooper())
+        h.post {
+            if (guest == 0L) { m.post(done); return@post }
+            val spin = glOk && ticking && main.show && !big.show
+            val change = {
+                val old = nat; if (glOk) Native.glFree(old); synchronized(lock) { nat = guest }; Native.destroy(old); who = guestWho; val ready = glOk && guestGl; if (glOk && !ready) glOk = false; guest = 0L; guestGl = false
+                dress(nat); if (spin) Native.cmd(nat, Native.PLAY, Act.TURN_IN.toFloat(), 1f, 0f); if (ready) onReady?.invoke(nat); m.post(done); Unit
+            }
+            if (spin) { Native.cmd(nat, Native.PLAY, Act.TURN_OUT.toFloat(), 1f, 0f); rush(2600); leaveBy = System.nanoTime() + 1_500_000_000L; leaving = change } else change()
         }
     }
 
@@ -114,8 +154,8 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
         val done = CountDownLatch(1)
         h.post {
             visible = false; main.surf = null; big.surf = null
-            if (glOk) { egl?.pbuffer(); Native.glFree(nat); glOk = false }
-            egl?.close(); egl = null
+            if (glOk) { egl?.pbuffer(); Native.glFree(nat); glOk = false; if (guestGl) Native.glFree(guest) }
+            egl?.close(); egl = null; guestGl = false; drop(); leaving = null
             synchronized(lock) { if (nat != 0L) Native.destroy(nat); nat = 0L }
             done.countDown(); th.quitSafely()
         }
@@ -123,7 +163,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
     }
 
     /** 안 보이는 동안 그래픽 메모리를 비워 둠. 다시 보이면 알아서 새로 올림 */
-    fun trim() { h.post { if (!visible && glOk) { egl?.pbuffer(); Native.glFree(nat); glOk = false; egl?.close(); egl = null } } }
+    fun trim() { h.post { if (!visible && glOk) { egl?.pbuffer(); Native.glFree(nat); if (guestGl) Native.glFree(guest); guestGl = false; glOk = false; egl?.close(); egl = null } } }
 
     private fun lead(): Pane? = if (big.show && big.surf != null) big else if (main.surf != null) main else null
     private fun kick() {
@@ -134,12 +174,13 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
 
     private val cb = object : Choreographer.FrameCallback {
         override fun doFrame(ns: Long) {
-            if (!visible || nat == 0L || lead() == null) { ticking = false; last = 0L; return }
+            if (!visible || nat == 0L || lead() == null) { ticking = false; last = 0L; leaving?.let { leaving = null; it() }; return }   // 교대하다가 가려지면 바로 바꿈
             val step = 1_000_000_000L / (if (ns < rushUntil) 60 else if (glOk && Native.calm(nat)) calmFps else fps).coerceIn(2, 120)
             if (last == 0L || ns - last >= step - 3_000_000L) {
                 val dt = if (last == 0L) 1f else (ns - last) / 1e9f
                 last = ns
-                if (!drawOnce(dt)) { ticking = false; last = 0L; return }
+                if (!drawOnce(dt)) { ticking = false; last = 0L; leaving?.let { leaving = null; it() }; return }
+                leaving?.let { if (!glOk || Native.turned(nat) || ns > leaveBy) { leaving = null; it() } }
             }
             val wait = (last + step - System.nanoTime()) / 1_000_000L - 7
             Choreographer.getInstance().postFrameCallbackDelayed(this, wait.coerceAtLeast(0))
@@ -164,7 +205,7 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
                 a = q.at; if (q.show) Native.redraw(nat, q.w, q.h, a.x, a.y, a.ppm) else Native.blank(nat, q.w, q.h)
                 q.clean = !q.show; ok = e.swap(z)
             }
-            if (!ok) { glOk = false; e.close(); egl = null } // GPU 가 초기화된 경우: 처음부터 다시
+            if (!ok) { glOk = false; guestGl = false; e.close(); egl = null } // GPU 가 초기화된 경우: 처음부터 다시
             return true
         } catch (t: Throwable) {
             Log.e("claudechan", "그리기 실패", t); if (egl == null) failed = true
@@ -183,13 +224,14 @@ class Stage(ctx: Context, private val maxTex: Int, private val smooth: Boolean =
         init {
             val v = IntArray(2); EGL14.eglInitialize(d, v, 0, v, 1)
             var c: EGLConfig? = null
-            for ((sm, dep) in if (smooth) listOf(4 to 24, 4 to 16, 2 to 16, 0 to 24, 0 to 16) else listOf(0 to 24, 0 to 16)) {
-                val a = intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_DEPTH_SIZE, dep,
+            // 스텐실은 제미짱의 눈썹이 앞머리에 비쳐 보이게 하는 데 씀. 없는 폰이면 없는 대로
+            for (st in listOf(8, 0)) { if (c != null) break; for ((sm, dep) in if (smooth) listOf(4 to 24, 4 to 16, 2 to 16, 0 to 24, 0 to 16) else listOf(0 to 24, 0 to 16)) {
+                val a = intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_DEPTH_SIZE, dep, EGL14.EGL_STENCIL_SIZE, st,
                     EGL14.EGL_SAMPLE_BUFFERS, if (sm > 0) 1 else 0, EGL14.EGL_SAMPLES, sm, EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
                     EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE)
                 val o = arrayOfNulls<EGLConfig>(1); val n = IntArray(1)
                 if (EGL14.eglChooseConfig(d, a, 0, o, 0, 1, n, 0) && n[0] > 0) { c = o[0]; break }
-            }
+            } }
             cfg = c ?: throw IllegalStateException("맞는 EGL 설정 없음")
             ctx = EGL14.eglCreateContext(d, cfg, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
             check(ctx != EGL14.EGL_NO_CONTEXT) { "OpenGL ES 3 을 쓸 수 없음" }

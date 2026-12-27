@@ -78,6 +78,15 @@
             android:taskAffinity=""
             android:theme="@style/ClearTheme" />
 
+        <!-- 화면을 덮어 둔 동안 앱을 열고, 그 앱이 다 떴는지 알아챔 -->
+        <activity
+            android:name=".DoorActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/ClearTheme" />
+
         <activity
             android:name=".ShortcutActivity"
             android:excludeFromRecents="true"

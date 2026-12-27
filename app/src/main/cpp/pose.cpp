@@ -9,7 +9,7 @@ static Pose stand() { Pose p{}; p.f[0] = {.004f, 0, .004f, 7, 0, 0}; p.f[1] = {-
 static void lean(Pose& p, float k) { p.hipX = .020f * k; p.hipR = -3.6f * k; p.spR = 3.0f * k; p.chR = 1.4f * k; p.hipYaw = 3 * k; p.spYaw = -2 * k; }
 
 int Engine::presets() { return 13; }
-Pose Engine::preset(int id) {
+Pose Engine::preset(int id, int who) {
     Pose p = stand(); const int L = 0, R = 1; Arm* a = p.a; Foot* f = p.f;
     switch (id) {
     case 1: // 손 모으기
@@ -47,7 +47,11 @@ Pose Engine::preset(int id) {
     case 13: // 쪼그려 앉기
         p.turn = 34; p.hipY = -.640f; p.hipZ = -.150f; p.hipP = 14; p.spP = 16; p.chP = 8; f[L] = {-.052f, 0, .035f, -2, 20, 26}; f[R] = {.046f, 0, -.010f, 4, 26, -26};
         for (int s = 0; s < 2; s++) a[s] = ori(ik(s, .034f, 1.458f, .140f, HEAD, {.35f, -1.2f, .4f}, 0, 0, 0, CUP), s, {.42f, .90f, -.10f}, {-.15f, .16f, -.97f});
-        p.nkP = -12; p.hdP = -10; p.hdYaw = -20; p.nkYaw = -8; p.hdR = 7; p.smile = .12f; p.shy = .08f; break;
+        p.nkP = -12; p.hdP = -10; p.hdYaw = -20; p.nkYaw = -8; p.hdR = 7; p.smile = .12f; p.shy = .08f;
+        if (who == GEM) { // 제미짱은 맨 허벅지라서, 무릎을 모아 끌어안고 넓은 소매로 다리를 가림
+            p.turn = 14; p.hdYaw = -10; p.nkYaw = -4; p.nkP = -15; p.hdP = -17; p.spP = 20; p.chP = 10; p.hdR = 6; f[L].knee = 34; f[R].knee = -34;
+            for (int s = 0; s < 2; s++) a[s] = ori(ik(s, .085f, .970f + (s ? .012f : 0), .400f + (s ? 0 : .012f), HIPS, {1, .25f, -.2f}, 0, 0, 0, SOFT), s, {-.96f, -.05f, .10f}, {-.10f, .05f, -1}); }
+        break;
     }
     return p;
 }
@@ -55,7 +59,7 @@ Pose Engine::preset(int id) {
 void Engine::pose(int id, bool now) {
     if (id != POSE_CUSTOM && (id < 0 || id > presets())) id = 0;
     if (id == 0) { pose_ = 0; if (now) poseK = 0; return; }
-    Pose cur_ = lerpStruct(from_, to_, smooth(0, 1, poseT)); if (id != POSE_CUSTOM) to_ = preset(id); from_ = poseK > .01f ? cur_ : to_; poseT = now || poseK <= .01f ? 1 : 0; pose_ = id; if (now) { poseK = 1; from_ = to_; }
+    Pose cur_ = lerpStruct(from_, to_, smooth(0, 1, poseT)); if (id != POSE_CUSTOM) to_ = preset(id, who_); from_ = poseK > .01f ? cur_ : to_; poseT = now || poseK <= .01f ? 1 : 0; pose_ = id; if (now) { poseK = 1; from_ = to_; }
 }
 void Engine::custom(const float* v) { Pose cur_ = lerpStruct(from_, to_, smooth(0, 1, poseT)); memcpy(&to_, v, sizeof to_); from_ = edit_ || poseK <= .01f ? to_ : cur_; poseT = edit_ || poseK <= .01f ? 1 : 0; pose_ = POSE_CUSTOM; if (edit_) poseK = 1; }
 

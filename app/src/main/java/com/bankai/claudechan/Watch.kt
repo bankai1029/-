@@ -110,7 +110,7 @@ class Watch(private val c: Context, private val cb: Callback) {
         // 평소에는 표면을 떼어 둬서 화면을 복사하지 않게 함 (볼 때만 붙임)
         val v = try { m.createVirtualDisplay("claudechan", w, hh, c.resources.displayMetrics.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, null, null, main) } catch (e: Exception) { Log.w("claudechan", "화면을 받지 못함", e); null }
         if (v == null) { r.close(); m.stop(); return false }
-        mp = m; vd = v; rd = r; on = true; cb.onWatch(true); h.post { tied = false; stay = false; misses = 0; again(); plan(1500) }; return true
+        mp = m; vd = v; rd = r; on = true; cb.onWatch(true); h.post { tied = false; stayUntil = 0; misses = 0; again(); plan(1500) }; return true
     }
 
     fun stop() {
@@ -127,7 +127,8 @@ class Watch(private val c: Context, private val cb: Callback) {
     private var tied = false; private var tiedAt = 0L; private var shown = 0L
     private fun tie() { val v = vd ?: return; val r = rd ?: return; if (tied) return; while (true) (r.acquireLatestImage() ?: break).close(); v.surface = r.surface; tied = true; tiedAt = now() }
     private fun untie() { if (tied && !stay) { tied = false; try { vd?.surface = null } catch (_: Exception) {} } }
-    private var misses = 0; private var stay = false                          // 붙일 때마다 새 그림을 주지 않는 폰에서는 계속 붙여 둠
+    private var misses = 0; private var stayUntil = 0L; private val stay get() = now() < stayUntil   // 붙여도 새 그림을 안 주는 때가 잇따르면 한동안 떼지 않고 붙여 둠. 붙여 둔 채로 멎는 폰도 있어서 영영 그러지는 않음
+    private var gotAt = 0L
 
     /** 새로 나온 화면. 지난번 그대로면 null. h 스레드에서만 부름 */
     private fun fresh(wait: Long): Bitmap? {
@@ -147,7 +148,7 @@ class Watch(private val c: Context, private val cb: Callback) {
         } catch (e: Exception) { Log.w("claudechan", "화면 한 장을 못 받음: $e"); return null } finally { try { im?.close() } catch (_: Exception) {} }
     }
     /** 물어볼 때 쓸 화면 한 장 */
-    fun shot(done: (Bitmap?) -> Unit) { h.post { stay = false; untie(); val b = fresh(1500)?.let { Bitmap.createBitmap(it, 0, 0, min(w, it.width), min(hh, it.height)) }; again(); main.post { done(b) } } }
+    fun shot(done: (Bitmap?) -> Unit) { h.post { stayUntil = 0; untie(); val b = fresh(1500)?.let { Bitmap.createBitmap(it, 0, 0, min(w, it.width), min(hh, it.height)) }; again(); main.post { done(b) } } }
 
     // ───────── 야한 장면 살피기 ─────────
     private class Look(val x: Int, val y: Int, val w: Int, val h: Int) {
@@ -186,7 +187,10 @@ class Watch(private val c: Context, private val cb: Callback) {
     private fun step(t: Long): Boolean {
         if (net == 0L) net = Native.eyeOpen(c.assets); if (net == 0L) return false
         if (t >= leanUntil) lean = 0f; Native.eyeLean(net, lean)
-        val first = !tied; val got = fresh(if (first) 700 else 0); if (first) { misses = if (got == null) misses + 1 else 0; if (misses >= 3) stay = true }; val b = got ?: (if (held) buf else null) ?: return false; held = false
+        val first = !tied; val got = fresh(if (first) 700 else 0); if (first) { misses = if (got == null) misses + 1 else 0; if (misses >= 3) { misses = 0; stayUntil = now() + 20_000 } }
+        // 손이 닿거나 화면이 바뀌는 중인데 붙여 둔 채로 한참 새 그림이 없으면, 뗐다 붙여서 한 장을 새로 받음 (받는 쪽이 멎었을 수 있음)
+        if (got != null) gotAt = now() else if (now() - max(gotAt, tiedAt) > 1500) untie()
+        val b = got ?: (if (held) buf else null) ?: return false; held = false
         whereAmI(); val n = Native.eyePlan(net, b, w, hh, me[0], me[1], me[2], me[3], plan); black(t); if (n == 0) return false
         // 영상이 오래 이어지면 천천히 본다. 화면이 확 바뀌었을 땐 조금 당겨 씀. 느린 폰이면 코어 하나를 다 쓰지 않을 만큼만
         moved = t; coins = min(PURSE, coins + (t - coinT) / 1000f * (if (saver()) 2.5f else min(7f, 900f / cost))); coinT = t; if (coins < (if (plan[0] > 200) -12f else 3f)) { held = true; return false }
@@ -294,7 +298,7 @@ class EyeActivity : Activity() {
 
 /** 지금 앞에 떠 있는 앱 알아보기. 앱 이름만 폰 안에서 읽고 어디에도 보내지 않는다 */
 object Front {
-    enum class Kind { VIDEO, SHORTS, MUSIC, WEB, CHAT, SNS, CAMERA, GALLERY, FOOD, SHOP, TOON, MAP, MINE, GAME, CLAUDE, CALC, CLOCK, NOTE, STORE }
+    enum class Kind { VIDEO, SHORTS, MUSIC, WEB, CHAT, SNS, CAMERA, GALLERY, FOOD, SHOP, TOON, MAP, MINE, GAME, CLAUDE, CALC, CLOCK, NOTE, STORE, GEMINI }
 
     private val KNOWN = mapOf(
         Kind.VIDEO to "com.google.android.youtube app.revanced.android.youtube app.rvx.android.youtube com.netflix.mediaclient net.cj.cjhv.gs.tving com.coupang.mobile.play com.disney.disneyplus kr.co.captv.pooqV2 com.frograms.wplay com.nhn.android.naverchzzk kr.co.nowcom.mobile.afreeca tv.twitch.android.app com.laftel",
@@ -309,7 +313,7 @@ object Front {
         Kind.SHOP to "com.coupang.mobile com.ebay.kr.gmarket com.elevenst com.musinsa.store com.towneers.www com.amazon.mShop.android.shopping com.alibaba.aliexpresshd com.einnovation.temu com.zigzag.android",
         Kind.TOON to "com.nhn.android.webtoon com.kakao.page net.daum.android.webtoon com.lezhin.comics com.ridi.books",
         Kind.MAP to "com.nhn.android.nmap net.daum.android.map com.skt.tmap.ku com.google.android.apps.maps com.kakao.taxi",
-        Kind.MINE to "com.mojang.minecraftpe", Kind.CLAUDE to "com.anthropic.claude", Kind.CALC to "com.sec.android.app.popupcalculator com.google.android.calculator",
+        Kind.MINE to "com.mojang.minecraftpe", Kind.CLAUDE to Who.CLAUDE.home, Kind.GEMINI to Who.GEM.home, Kind.CALC to "com.sec.android.app.popupcalculator com.google.android.calculator",
         Kind.CLOCK to "com.sec.android.app.clockpackage com.google.android.deskclock", Kind.NOTE to "com.samsung.android.app.notes com.google.android.keep notion.id", Kind.STORE to "com.android.vending com.sec.android.app.samsungapps"
     ).flatMap { (k, v) -> v.split(' ').map { it to k } }.toMap()
 

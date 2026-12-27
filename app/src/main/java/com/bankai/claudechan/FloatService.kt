@@ -48,7 +48,7 @@ import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.min
 
-/** 둥둥 모드: 다른 앱 위에 클로드짱을 띄우는 서비스 */
+/** 둥둥 모드: 다른 앱 위에 캐릭터를 띄우는 서비스 */
 class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     companion object {
         private const val STOP = "com.bankai.claudechan.STOP"
@@ -116,7 +116,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         try { foreground(false) } catch (e: Exception) { stopSelf(); return }
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         inst = this
-        view = CharaView(this, 1024); view.alpha = 0f; view.contentDescription = "클로드짱"; view.arrange = { _, _ -> Spot(left.toFloat(), under.toFloat(), m) }
+        view = CharaView(this, 1024); view.alpha = 0f; view.contentDescription = p.who.label; view.arrange = { _, _ -> Spot(left.toFloat(), under.toFloat(), m) }
         stage.onReady = { h.post { if (!tucked) view.animate().alpha(1f).setDuration(240).start() } }; stage.onFail = { h.post { stopSelf() } }
         brain = Brain(this, Brain.Place.FLOAT); brain.occupied = { big.busy || blocking }; stage.snug = true; touch = Toucher(this, stage, this, true) { x, y -> view.solid(x, y, dp(6).toFloat(), .13f * m) }; view.setOnTouchListener { _, e -> touch.onTouch(e) }
         big = Big(ui, stage, view, { v -> add(v, whole()) }, { v -> try { wm.removeViewImmediate(v) } catch (_: Exception) {} }); watch = Watch(this, this)
@@ -127,7 +127,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(power, f, RECEIVER_NOT_EXPORTED) else registerReceiver(power, f)
         screen = getSystemService(PowerManager::class.java).isInteractive; refresh(); FloatTile.refresh(this); WallService.refresh()
         h.postDelayed({ makeEye() }, 1500)                                    // 미리 만들어 둬야 처음 만졌을 때도 바로 나옴
-        h.postDelayed({ if (shown) { greeted = System.currentTimeMillis(); brain.say(Lines.floatOn()); if (p.guard > 0 && !watch.on) h.postDelayed({ offerEyes() }, 9000) } }, 900)
+        h.postDelayed({ if (shown) { greeted = System.currentTimeMillis(); brain.say(brain.news() ?: Lines.floatOn()); if (p.guard > 0 && !watch.on) h.postDelayed({ offerEyes() }, 9000) } }, 900)
     }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
@@ -150,8 +150,8 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "둥둥 모드", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         fun svc(a: String, r: Int) = PendingIntent.getService(this, r, Intent(this, FloatService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(if (tucked) "클로드짱이 숨어 있어요" else if (eyes) "클로드짱이 화면을 같이 보고 있어요" else "클로드짱이 화면에 나와 있어요").setContentText(if (tucked) "화면 구석의 눈동자를 누르면 다시 나와요" else "꾹 누르면 옮기고, 톡 누르면 메뉴가 나와요")
-            .setColor(C.orange).setOngoing(true).setShowWhen(false).setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        val n = Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(p.who.label + if (tucked) "이 숨어 있어요" else if (eyes) "이 화면을 같이 보고 있어요" else "이 화면에 나와 있어요").setContentText(if (tucked) "화면 구석의 눈동자를 누르면 다시 나와요" else "꾹 누르면 옮기고, 톡 누르면 메뉴가 나와요")
+            .setColor(C.accent).setOngoing(true).setShowWhen(false).setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .addAction(if (tucked) Notification.Action.Builder(null, "다시 나오기", svc(OUT, 4)).build() else Notification.Action.Builder(null, "말 걸기", PendingIntent.getActivity(this, 2, Intent(this, ShortcutActivity::class.java).setAction(ASK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build()).addAction(Notification.Action.Builder(null, "들여보내기", svc(STOP, 3)).build()).build()
         val sp = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         if (Build.VERSION.SDK_INT >= 29) { val t = sp or (if (eyes) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0); if (t != 0) startForeground(1, n, t) else startForeground(1, n) } else startForeground(1, n)
@@ -224,9 +224,9 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         if (tucked) showEye(room) else if (!v) showEye(false)
         if (v == shown) return
         shown = v; if (!v) { net?.fold(); calmDown() }; box.visibility = if (v) View.VISIBLE else View.GONE; stage.visible = v
-        if (v) { brain.start(false); watch.pause(false) } else { brain.stop(); watch.pause(true); closeMenu(); closeInput() }
+        if (v) { brain.start(false); brain.catchUp(); watch.pause(false) } else { brain.stop(); watch.pause(true); closeMenu(); closeInput() }
     }
-    fun settingsChanged() { if (big.busy) calmDown(); resize(); brain.applyLook(); brain.applyMotion(); Poses.apply(this, stage, p); watch.tune(); refresh() }
+    fun settingsChanged() { if (big.busy) calmDown(); brain.catchUp(); resize(); brain.applyLook(); brain.applyMotion(); Poses.apply(this, stage, p); watch.tune(); refresh() }
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c); if (!::view.isInitialized) return
@@ -260,7 +260,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     private fun dpf(v: Float) = v * resources.displayMetrics.density
 
     override fun onPinchStart(x: Float, y: Float): Boolean {
-        if (big.busy || input != null) return false
+        if (big.busy || input != null || brain.swapping) return false
         dragging = false; pinching = true; glide?.cancel(); closeMenu(); showEye(false); brain.dismiss(); px0 = x; py0 = y; fx0 = footX; fy0 = footY; s0 = size; nowX = footX; nowY = footY; nowS = size.toFloat(); wantX = nowX; wantY = nowY; wantS = nowS
         big.open({ view.postOnAnimation(ease) }, { pinching = false; settle() }); return true
     }
@@ -278,7 +278,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
 
     // ───────── 화면 쪽으로 튀어나오기 ─────────
     override fun kiss(then: () -> Unit) {
-        if (!shown || big.busy || dragging) { then(); return }
+        if (!shown || big.busy || dragging || brain.swapping) { then(); return }
         closeMenu(); closeInput(); showEye(false); brain.dismiss(); glide?.end(); var went = false; val go = { if (!went) { went = true; then() } }
         big.open({
             stage.mood(Mood.CALM, 0f, 0f); stage.play(Act.KISS); stage.fly(Fly.KISS); stage.rush(3200)
@@ -289,12 +289,37 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
         }, { go() })
     }
 
+    /** 화면 앞까지 와서 손으로 화면을 옆으로 쓱 넘김. 넘긴 장이 화면을 다 덮으면 그 뒤에서 앱을 열고, 뜰 때쯤 장을 마저 밀어냄 */
+    override fun swipe(then: () -> Unit) {
+        if (!shown || big.busy || dragging || brain.swapping) { then(); return }
+        closeMenu(); closeInput(); showEye(false); brain.dismiss(); glide?.end(); var went = false; val go = { if (!went) { went = true; then() } }
+        big.open({
+            stage.mood(Mood.SMUG, .5f, 3.4f); stage.play(Act.SWIPE); stage.fly(Fly.SWIPE); stage.rush(4600); val id = big.turn
+            stage.at(Act.SWIPE, .68f) { if (big.turn == id) brain.buzz(14) }
+            stage.at(Act.SWIPE, 1.07f) { up = false; DoorActivity.passed = { up = true }; go(); unveil(id, 0) }
+        }, { go() })
+    }
+    private var up = false                                                     // 연 앱이 화면을 다 덮었음
+    /** 덮어 둔 장을 밀어냄. 뒤에서 앱이 뜨기를 기다리되, 늦어도 2.4초 */
+    private fun unveil(id: Int, n: Int) {
+        if (big.turn != id) return
+        if (n < 48 && !(up && n >= 8)) { h.postDelayed({ unveil(id, n + 1) }, 50); return }
+        DoorActivity.passed = null
+        stage.cmd(Native.REVEAL); h.postDelayed({ if (big.turn == id) { stage.fly(Fly.HOME); stage.landed { if (big.turn == id) big.close { brain.kissed() } } } }, 430)
+    }
+    /** 앱 아이콘 바로가기로 앱을 열 때 */
+    fun visit(w: Who) { if (!shown || big.busy || brain.swapping || (w == p.who && !p.leap)) Launch.home(this, w) else if (w == p.who) brain.openHome() else brain.openApp(w.home) }
+    /** 다른 사람으로 바뀐 직후 */
+    override fun changed() {
+        view.contentDescription = p.who.label; peek?.dye(); closeMenu(); closeInput(false); resize(); try { foreground(watch.on) } catch (_: Exception) {}; FloatTile.refresh(this)
+    }
+
     /** 양팔을 쭉 뻗어 화면을 가로막음. at: 야한 부분 */
     private var blocking = false
     private val bh = Handler(Looper.getMainLooper())                          // 가로막는 동안의 예약들. 비켜서면 한꺼번에 취소
     private var broke = 0L; private var broken = -1; private var wrong = 0L; private var fuss = 0   // 지난번에 언제 어떻게 비켜 줬는지, 잇따라 몇 번 틀렸는지
     private fun block(hot: Boolean, at: Rect?) {
-        if (!shown || big.busy || dragging || input != null) return
+        if (!shown || big.busy || dragging || input != null || brain.swapping) return
         val s = screenSize(); val g = Shield.at(s.x, s.y, at); val t = SystemClock.elapsedRealtime(); val since = t - broke
         val line = if (since < 120_000 && broken == 0) Lines.blockAgain() else if (since < 90_000 && broken == 3) Lines.blockStill() else Lines.block(hot)
         blocking = true; bh.removeCallbacksAndMessages(null); watch.rest(60_000); closeMenu(); showEye(false); brain.dismiss(); brain.wake(); glide?.end(); brain.buzz(30)
@@ -323,7 +348,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
 
     // ───────── 화면 보기 ─────────
     override fun onWatch(on: Boolean) { if (on || inst == null) return; try { foreground(false) } catch (_: Exception) {}; if (shown && p.guard > 0 && !once) h.postDelayed({ offerEyes() }, 1500) }
-    override fun onLewd(hot: Boolean, at: Rect) { if (!shown || big.busy || input != null || dragging) return; if (p.guard == 2) block(hot, at) else { watch.rest(25_000); brain.blush() } }
+    override fun onLewd(hot: Boolean, at: Rect) { if (!shown || big.busy || input != null || dragging || brain.swapping) return; if (p.guard == 2) block(hot, at) else { watch.rest(25_000); brain.blush() } }
     private var blackSaid = -10 * 3600_000L
     override fun onBlack() { val t = SystemClock.elapsedRealtime(); if (!shown || big.busy || input != null || p.guard == 0 || t - blackSaid < 6 * 3600_000L) return; blackSaid = t; brain.say(Lines.eyesBlack()) }
     override fun mine(): Rect? = if (shown) Rect(vp.x, vp.y, vp.x + vp.width, vp.y + vp.height) else null
@@ -355,7 +380,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
     private val eyeOff = Runnable { showEye(false) }
     private val eyeDim = Runnable { if (tucked) peek?.animate()?.alpha(.45f)?.setDuration(500)?.start() }
 
-    /** 클로드짱을 만지면 구석에 잠깐 나옴 */
+    /** 캐릭터를 만지면 구석에 잠깐 나옴 */
     private fun peekIn() { if (tucked || !shown || big.busy) return; showEye(true); h.removeCallbacks(eyeOff); h.postDelayed(eyeOff, 7000) }
     private fun showEye(on: Boolean) {
         h.removeCallbacks(eyeOff); h.removeCallbacks(eyeDim)
@@ -390,7 +415,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
 
     /** 숨기: 몸은 사라지고 눈동자만 남음. 그동안은 말도 안 걸고, 화면도 안 보고, 그림도 안 그림 */
     private fun tuck(on: Boolean, say: Boolean = true) {
-        if (tucked == on || (on && big.busy)) return
+        if (tucked == on || (on && (big.busy || brain.swapping))) return
         tucked = on; p.tucked = on; brain.buzz(12); peek?.hiding = on; try { foreground(watch.on) } catch (_: Exception) {}
         if (on) { closeMenu(); closeInput(); brain.dismiss(); view.animate().alpha(0f).setDuration(170).withEndAction { if (tucked) refresh() }.start(); showEye(true) }
         else { view.animate().cancel(); view.alpha = 0f; refresh(); view.animate().alpha(1f).setDuration(220).withEndAction(null).start(); peekIn(); if (say) h.postDelayed({ if (shown && !big.busy && input == null) brain.say(Lines.found()) }, 260) }
@@ -419,7 +444,7 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
 
     /** 말풍선과 메뉴를 머리 옆에 맞춤 */
     private fun follow() {
-        val s = screenSize(); val hx = footX + room.hx * m; val hy = footY - (room.hy - (if (p.shoes) 0f else .03f)) * m; val r = .165f * m; val right = hx < s.x / 2f; val room = if (right) s.x - (hx + r * 1.08f) else hx - r * 1.08f
+        val s = screenSize(); val hx = footX + room.hx * m; val hy = footY - (room.hy - (if (p.shod) 0f else .03f)) * m; val r = .165f * m; val right = hx < s.x / 2f; val room = if (right) s.x - (hx + r * 1.08f) else hx - r * 1.08f
         val b = bub; val q = bp; var bottom = hy + r
         if (b != null && q != null && b.visibility == View.VISIBLE) {
             val side = room > dp(132); b.tail = if (!side) 0 else if (right) -1 else 1; val un = View.MeasureSpec.UNSPECIFIED
@@ -451,13 +476,14 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
             v.setPadding(0, 0, 0, 0); val c = ui.col { gravity = Gravity.CENTER; addView(v, lp(dp(25), dp(25))); addView(ui.text(label, 10.5f, C.sub).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, lp(MATCH, WRAP) { topMargin = dp(4) }) }
             c.contentDescription = full; c.background = touchable(round(0, dp(16).toFloat()), dp(16).toFloat()); c.setOnClickListener { closeMenu(); f() }; g.addView(c, GridLayout.LayoutParams().apply { width = dp(CELL_W); height = dp(CELL_H) })
         }
-        add(ui.icon(R.drawable.ic_chat, C.orange), "말 걸기") { openInput() }
-        add(ui.icon(R.drawable.ic_scan, C.orange), "화면 묻기", "화면 보여 주고 물어보기") { showScreen() }
-        add(appIcon(Launch.CLAUDE) ?: ui.icon(R.drawable.ic_open, C.ink), "Claude", "Claude 열기") { brain.openClaude() }
-        p.apps.take(4).forEach { a -> appIcon(a)?.let { v -> val n = Launch.name(this, a); add(v, n) { brain.openApp(a) } } }
+        add(ui.icon(R.drawable.ic_chat, C.accent), "말 걸기") { openInput() }
+        add(ui.icon(R.drawable.ic_scan, C.accent), "화면 묻기", "화면 보여 주고 물어보기") { showScreen() }
+        val w = p.who; add(appIcon(w.home) ?: ui.icon(R.drawable.ic_open, C.accent), w.homeName, "${w.homeName} 열기") { brain.openHome() }
+        add(ImageView(ui).apply { setImageResource(w.other.face) }, w.other.label, "${w.other.label}과 교대하기") { brain.trade() }
+        p.apps.filter { it != w.home }.take(4).forEach { a -> appIcon(a)?.let { v -> val n = Launch.name(this, a); add(v, n) { brain.openApp(a) } } }
         add(ui.icon(R.drawable.ic_pose, C.ink), "포즈") { closeMenu(); brain.dismiss(); startActivity(Intent(this, PoseActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        if (p.guard > 0) { if (watch.on) add(ui.icon(R.drawable.ic_eye, C.orange), "보는 중", "화면 보기 끄기") { closeEyes(true) } else add(ui.icon(R.drawable.ic_eye_off, C.ink), "눈 뜨기", "화면 보기 켜기") { askEyes(false) } }
-        add(ui.icon(R.drawable.ic_shoe, if (p.shoes) C.ink else C.orange), "신발", if (p.shoes) "신발 벗기" else "신발 신기") { brain.toggleShoes() }
+        if (p.guard > 0) { if (watch.on) add(ui.icon(R.drawable.ic_eye, C.accent), "보는 중", "화면 보기 끄기") { closeEyes(true) } else add(ui.icon(R.drawable.ic_eye_off, C.ink), "눈 뜨기", "화면 보기 켜기") { askEyes(false) } }
+        if (w.barefoot) add(ui.icon(R.drawable.ic_shoe, if (p.shoes) C.ink else C.accent), "신발", if (p.shoes) "신발 벗기" else "신발 신기") { brain.toggleShoes() }
         add(ui.icon(R.drawable.ic_gear, C.ink), "설정") { openSettings() }
         add(ui.icon(R.drawable.ic_hide, C.sub), "들어가기", "들여보내기") { stop(this) }
         g.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeMenu(); false }
@@ -483,17 +509,17 @@ class FloatService : Service(), Body, Toucher.Callback, Watch.Callback {
 
     @SuppressLint("ClickableViewAccessibility")
     fun openInput(shot: Bitmap? = null) {
-        closeMenu(); if (!shown || input != null || big.busy) return
+        closeMenu(); if (!shown || input != null || big.busy || brain.swapping) return
         if (p.key.isEmpty()) { brain.say(Lines.noKey()); return }
         val root = object : FrameLayout(ui) { override fun dispatchKeyEvent(e: KeyEvent): Boolean { if (e.keyCode == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) closeInput(); return true }; return super.dispatchKeyEvent(e) } }
-        val ed = ui.field(if (shot != null) "이 화면에서 궁금한 것" else "클로드짱에게 할 말"); fun send() { val t = ed.text.toString().trim(); if (t.isEmpty() && shot == null) return; closeInput(); brain.ask(t, shot) }
+        val ed = ui.field(if (shot != null) "이 화면에서 궁금한 것" else "${p.who.label}에게 할 말"); fun send() { val t = ed.text.toString().trim(); if (t.isEmpty() && shot == null) return; closeInput(); brain.ask(t, shot) }
         ed.setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
         val c = ui.col { background = round(C.paper, dp(26).toFloat(), C.deep, dp(2)); elevation = dp(4).toFloat() }
         if (shot != null) c.addView(ui.row { setPadding(dp(14), dp(12), dp(14), 0)
             addView(ImageView(ui).apply { setImageBitmap(shot); scaleType = ImageView.ScaleType.CENTER_CROP; background = round(C.cream, dp(8).toFloat()); clipToOutline = true; contentDescription = "보여 줄 화면" }, lp(dp(if (land) 84 else 46), dp(if (land) 46 else 72)))
             addView(ui.text("이 화면 한 장을 구글 Gemini로 보내요. 비밀번호나 계좌가 보이면 보내지 마세요.", 12.5f, C.sub), lp(0, WRAP, 1f) { leftMargin = dp(12) }) }, lp(MATCH, WRAP))
         val r = ui.row { setPadding(dp(16), dp(4), dp(4), dp(4)) }
-        r.addView(ed, LinearLayout.LayoutParams(0, WRAP, 1f)); r.addView(ui.icon(R.drawable.ic_send, C.paper, 11).apply { background = touchable(round(C.orange, dp(22).toFloat()), dp(22).toFloat(), 0x44FFFFFF); contentDescription = "보내기"; setOnClickListener { send() } }, lp(dp(44), dp(44))); c.addView(r, lp(MATCH, WRAP))
+        r.addView(ed, LinearLayout.LayoutParams(0, WRAP, 1f)); r.addView(ui.icon(R.drawable.ic_send, C.paper, 11).apply { background = touchable(round(C.accent, dp(22).toFloat()), dp(22).toFloat(), 0x44FFFFFF); contentDescription = "보내기"; setOnClickListener { send() } }, lp(dp(44), dp(44))); c.addView(r, lp(MATCH, WRAP))
         root.addView(c, FrameLayout.LayoutParams(MATCH, WRAP).apply { val m = dp(6); setMargins(m, m, m, m) })
         root.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeInput(); false }
         val s = screenSize(); val q = params(minOf(s.x - dp(24), dp(440)), WRAP, WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)

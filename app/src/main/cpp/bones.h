@@ -119,7 +119,30 @@ enum Bone {
   B_HairBack_R5 = 115,
   B_HairBack_LL5 = 116,
   B_HairBack_RR5 = 117,
-  BONE_COUNT = 118
+  B_Belt1 = 118,
+  B_Tail_R1 = 119,
+  B_Tail_L1 = 120,
+  B_Tail_RS1 = 121,
+  B_Tail_LS1 = 122,
+  B_Tail_F1 = 123,
+  B_Belt2 = 124,
+  B_Tail_R2 = 125,
+  B_Tail_L2 = 126,
+  B_Tail_RS2 = 127,
+  B_Tail_LS2 = 128,
+  B_Tail_F2 = 129,
+  B_HairTail1 = 130,
+  B_Bang_L = 131,
+  B_Bang_R = 132,
+  B_Bang_C = 133,
+  B_Pin1 = 134,
+  B_Tail_R3 = 135,
+  B_Tail_L3 = 136,
+  B_Pin2 = 137,
+  B_Prop = 138,
+  BONE_COUNT = 139
 };
-// 표정 순서: 활짝웃음, 짜증, 무표정, 놀람, 부끄러움, 눈깜빡임, 윙크_왼쪽, 윙크_오른쪽, 입_아, 입_이, 입_우, 입_에, 입_오, 뽀뽀
-enum Morph { MF_SMILE, MF_ANNOYED, MF_FLAT, MF_SURPRISE, MF_SHY, MF_BLINK, MF_WINK_L, MF_WINK_R, MF_A, MF_I, MF_U, MF_E, MF_O, MF_CHU, MORPH_COUNT };
+// 같은 사슬의 다음 뼈. 없으면 -1
+static const short BONE_NEXT[BONE_COUNT] = {-1, -1, -1, -1, -1, 16, 17, 18, 19, 20, 21, 22, 23, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 34, 35, 36, 37, 38, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 62, 63, 64, 65, 66, 67, 68, -1, 69, 70, -1, -1, 81, 82, 83, 84, 85, 86, 87, -1, -1, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, -1, -1, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 124, 125, 126, 127, 128, 129, -1, 135, 136, -1, -1, -1, -1, -1, -1, -1, 137, -1, -1, -1, -1};
+// 표정 순서: 활짝웃음, 짜증, 무표정, 놀람, 부끄러움, 눈깜빡임, 윙크_왼쪽, 윙크_오른쪽, 입_아, 입_이, 입_우, 입_에, 입_오, 뽀뽀, 매섭게_째려봄, 비웃음, 번뜩임, 당황
+enum Morph { MF_SMILE, MF_ANNOYED, MF_FLAT, MF_SURPRISE, MF_SHY, MF_BLINK, MF_WINK_L, MF_WINK_R, MF_A, MF_I, MF_U, MF_E, MF_O, MF_CHU, MF_GLARE, MF_SMIRK, MF_SPARK, MF_FLUSTER, MORPH_COUNT };

@@ -16,5 +16,10 @@ inline Arm hang(int s, float out, float up, float el, Fingers c) { Arm a = ik(s,
 inline Arm hipFist(int s) { return ik(s, .178f, 1.175f, .012f, HIPS, {1, .1f, -.55f}, 0, 22, 0, FIST); }
 inline Arm folded(int s) { return ik(s, .058f, s ? 1.146f : 1.128f, s ? .184f : .162f, HIPS, {1, -.15f, -.35f}, 0, 14, 0, SOFT); }
 inline Arm behind(int s) { Arm a = ik(s, .060f, 1.115f, -.135f, HIPS, {1, 0, -.9f}, 0, 0, 0, SOFT); for (float& c : a.c) c = .45f; return a; }
+// 팔짱: 오른팔이 위
+inline Arm crossed(int s) { return s ? ori(ik(1, -.075f, 1.262f, .172f, CHEST, {1, -.35f, -.05f}, 0, 0, 0, SOFT), 1, {-.96f, .16f, -.12f}, {-.12f, -.35f, -.93f}) : ori(ik(0, -.070f, 1.232f, .148f, CHEST, {1, -.35f, -.05f}, 0, 0, 0, FIST), 0, {-.95f, .22f, -.20f}, {-.1f, -.9f, -.35f}); }
+// 턱에 손(오른손)과 그 팔꿈치를 받치는 왼팔
+inline Arm chinHand() { return ori(ik(1, .050f, 1.452f, .138f, HEAD, {1, -1.3f, -.05f}, 0, 0, 0, {.30f, .30f, .80f, .92f, .95f}), 1, {-.42f, .88f, -.16f}, {-.50f, -.10f, -.86f}); }
+inline Arm chinRest() { return ori(ik(0, -.085f, 1.225f, .178f, CHEST, {1, -.45f, .05f}, 0, 0, 0, SOFT), 0, {-.95f, .20f, -.10f}, {-.10f, .30f, -.93f}); }
 inline Arm restHand(int s) { return hang(s, -8, 4, 18, SOFT); }
 template <class T> T lerpStruct(const T& a, const T& b, float t) { T r; const float *p = (const float*)&a, *q = (const float*)&b; float* o = (float*)&r; for (size_t i = 0; i < sizeof(T) / 4; i++) o[i] = p[i] + (q[i] - p[i]) * t; return r; }

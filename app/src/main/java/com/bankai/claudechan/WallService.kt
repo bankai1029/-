@@ -99,16 +99,16 @@ class WallService : WallpaperService() {
         override fun onCreate(sh: SurfaceHolder) { super.onCreate(sh); setTouchEventsEnabled(true); setOffsetNotificationsEnabled(true); p.sp.registerOnSharedPreferenceChangeListener(this); rooms.add(this); sync() }
         override fun onSurfaceChanged(sh: SurfaceHolder, f: Int, ww: Int, hhh: Int) { w = ww; hh = hhh; Wall.arrange(stage, p, w, hh); stage.surface(sh.surface, w, hh); cover() }
         override fun onSurfaceDestroyed(sh: SurfaceHolder) { stage.surface(null, 0, 0); super.onSurfaceDestroyed(sh) }
-        override fun onVisibilityChanged(v: Boolean) { shownNow = v; stage.visible = v; sync(); if (v && !out) wake() else brain.stop() }
+        override fun onVisibilityChanged(v: Boolean) { shownNow = v; stage.visible = v; sync(); if (v && !out) { wake(); brain.catchUp() } else brain.stop() }
         private fun wake() { val awake = getSystemService(PowerManager::class.java).isInteractive; val long = System.currentTimeMillis() - seen > 2 * 3600_000L; brain.start(awake && (isPreview || (long && p.chatty > 0))); if (long) seen = System.currentTimeMillis() }
         fun sync() {
             val o = FloatService.running && !isPreview; if (o == out) return
-            out = o; stage.cmd(Native.SHOW, if (o) 0f else 1f); if (o) { brain.stop(); stage.fps = 2; stage.calmFps = 2 } else { brain.applyMotion(); if (shownNow) brain.start(false) }
+            out = o; stage.cmd(Native.SHOW, if (o) 0f else 1f); if (o) { brain.stop(); stage.fps = 2; stage.calmFps = 2 } else { brain.applyMotion(); if (shownNow) { brain.start(false); brain.catchUp() } }
         }
         override fun onTouchEvent(e: MotionEvent) { if (!out) touch.onTouch(e) }
         override fun onOffsetsChanged(x: Float, y: Float, xs: Float, ys: Float, xp: Int, yp: Int) { val n = if (xs <= 0f || xs >= 1f) .5f else x; if (n != off) { off = n; stage.rush(300); cover() } }
         override fun onSharedPreferenceChanged(s: SharedPreferences?, k: String?) {
-            when (k) { "wx", "wy", "ws" -> if (w > 0) Wall.arrange(stage, p, w, hh); "photo", "tone" -> { pic = null; val b = picture(); stage.run { Native.sprite(it, 0, b) }; cover(); if (android.os.Build.VERSION.SDK_INT >= 27) notifyColorsChanged() }; "shoes" -> brain.applyLook(); "pose" -> Poses.apply(this@WallService, stage, p); "motion" -> if (!out) brain.applyMotion() }
+            when (k) { "wx", "wy", "ws" -> if (w > 0) Wall.arrange(stage, p, w, hh); "photo", "tone" -> { pic = null; val b = picture(); stage.run { Native.sprite(it, 0, b) }; cover(); if (android.os.Build.VERSION.SDK_INT >= 27) notifyColorsChanged() }; "who" -> if (shownNow && !out) h.post { brain.catchUp() }; "shoes" -> brain.applyLook(); "pose" -> Poses.apply(this@WallService, stage, p); "motion" -> if (!out) brain.applyMotion() }
         }
         override fun onComputeColors(): WallpaperColors? = if (android.os.Build.VERSION.SDK_INT >= 27) try { WallpaperColors.fromBitmap(picture()) } catch (e: Exception) { null } else null
         override fun onDestroy() { rooms.remove(this); p.sp.unregisterOnSharedPreferenceChangeListener(this); brain.stop(); stage.release(); super.onDestroy() }

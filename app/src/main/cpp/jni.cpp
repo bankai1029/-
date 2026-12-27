@@ -13,15 +13,18 @@
 
 struct Box { Engine e; jobject am = nullptr; };
 
-FN(jlong, create)(JNIEnv* env, jobject, jobject am) {
-    auto* b = new Box; b->am = env->NewGlobalRef(am); AAssetManager* a = AAssetManager_fromJava(env, b->am);
-    bool ok = b->e.load([a](const std::string& f, std::vector<uint8_t>& o) {
-        AAsset* s = AAssetManager_open(a, ("chara/" + f).c_str(), AASSET_MODE_BUFFER); if (!s) return false;
-        o.resize(AAsset_getLength(s)); int n = AAsset_read(s, o.data(), o.size()); AAsset_close(s); return n == (int)o.size(); });
+FN(jlong, create)(JNIEnv* env, jobject, jobject am, jint who) {
+    auto* b = new Box; b->am = env->NewGlobalRef(am); AAssetManager* a = AAssetManager_fromJava(env, b->am); who = who == GEM ? GEM : CLAUDE;
+    bool ok = b->e.load([a, who](const std::string& f, std::vector<uint8_t>& o) {
+        AAsset* s = AAssetManager_open(a, ((who == GEM ? "gem/" : "chara/") + f).c_str(), AASSET_MODE_BUFFER); if (!s) return false;
+        o.resize(AAsset_getLength(s)); int n = AAsset_read(s, o.data(), o.size()); AAsset_close(s); return n == (int)o.size(); }, who);
     if (!ok) { env->DeleteGlobalRef(b->am); delete b; return 0; }
     b->e.seed((unsigned)time(nullptr)); return (jlong)b;
 }
 FN(void, destroy)(JNIEnv* env, jobject, jlong h) { if (!h) return; auto* b = (Box*)h; env->DeleteGlobalRef(b->am); delete b; }
+// 그림 파일을 미리 풀어 둠. 그리기 스레드가 아니어도 됨
+FN(void, prep)(JNIEnv*, jobject, jlong h, jint maxTex) { E->prep(maxTex); }
+FN(jfloat, covered)(JNIEnv*, jobject, jlong h) { return E->covered(); }
 FN(jboolean, glInit)(JNIEnv*, jobject, jlong h, jint maxTex) { return E->glInit(maxTex); }
 FN(void, glFree)(JNIEnv*, jobject, jlong h) { E->glFree(); }
 FN(void, frame)(JNIEnv*, jobject, jlong h, jint w, jint hh, jfloat ox, jfloat oy, jfloat ppm, jfloat dt) {
@@ -53,6 +56,7 @@ FN(void, cmd)(JNIEnv*, jobject, jlong h, jint op, jfloat a, jfloat b, jfloat c) 
     case 17: e->fly((int)a, b > 0); break;
     case 18: e->aim(a, b, c); break;
     case 19: e->heat(a); break;
+    case 20: e->reveal(); break;
     }
 }
 FN(void, speak)(JNIEnv* env, jobject, jlong h, jstring s, jfloat unit) { const char* c = env->GetStringUTFChars(s, nullptr); E->speak(c, unit); env->ReleaseStringUTFChars(s, c); }
@@ -60,13 +64,15 @@ FN(jint, hit)(JNIEnv*, jobject, jlong h, jfloat x, jfloat y, jfloat slack) { ret
 FN(jint, action)(JNIEnv*, jobject, jlong h) { return E->action(); }
 FN(jfloat, actionTime)(JNIEnv*, jobject, jlong h) { return E->actionTime(); }
 FN(jboolean, flying)(JNIEnv*, jobject, jlong h) { return E->flying(); }
+// 교대하려고 도는 중에 옆모습이 됨
+FN(jboolean, turned)(JNIEnv*, jobject, jlong h) { return E->turned(); }
 FN(jboolean, calm)(JNIEnv*, jobject, jlong h) { return E->calm(); }
 FN(void, head)(JNIEnv* env, jobject, jlong h, jfloatArray o) { float v[3]; E->head(v[0], v[1], v[2]); env->SetFloatArrayRegion(o, 0, 3, v); }
 FN(jint, poseSize)(JNIEnv*, jobject) { return POSE_N; }
 FN(jint, poseCount)(JNIEnv*, jobject) { return Engine::presets(); }
 FN(void, getPose)(JNIEnv* env, jobject, jlong h, jfloatArray o) { float v[POSE_N]; E->getPose(v); env->SetFloatArrayRegion(o, 0, POSE_N, v); }
 FN(void, setPose)(JNIEnv* env, jobject, jlong h, jfloatArray i) { float v[POSE_N]; if (env->GetArrayLength(i) != POSE_N) return; env->GetFloatArrayRegion(i, 0, POSE_N, v); E->custom(v); }
-FN(void, preset)(JNIEnv* env, jobject, jint id, jfloatArray o) { Pose p = Engine::preset(id); env->SetFloatArrayRegion(o, 0, POSE_N, (const float*)&p); }
+FN(void, preset)(JNIEnv* env, jobject, jint id, jint who, jfloatArray o) { Pose p = Engine::preset(id, who); env->SetFloatArrayRegion(o, 0, POSE_N, (const float*)&p); }
 FN(void, poseBounds)(JNIEnv* env, jobject, jlong h, jfloatArray o) { float v[6]; E->poseBounds(v); env->SetFloatArrayRegion(o, 0, 6, v); }
 FN(void, handles)(JNIEnv* env, jobject, jlong h, jfloatArray o) { float v[HANDLES * 2]; E->handles(v); env->SetFloatArrayRegion(o, 0, HANDLES * 2, v); }
 FN(void, drag)(JNIEnv*, jobject, jlong h, jint i, jfloat x, jfloat y, jboolean first) { E->drag(i, x, y, first); }

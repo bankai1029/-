@@ -12,6 +12,9 @@ class Prefs(c: Context) {
 
     var key: String get() = s("key", "").trim(); set(v) = put { putString("key", v.trim()) }
     var model: String get() = s("model", "").trim(); set(v) = put { putString("model", v.trim()) }
+    /** 나와 있는 사람. 바꾸면 말투와 색도 따라 바뀐다 */
+    var who: Who get() = Who.of(sp.getInt("who", 0)); set(v) { Who.now = v; put { putInt("who", v.ordinal); putString("poseBox", "") } }
+    init { Who.now = who }
     var nick: String get() = s("nick", "").trim(); set(v) = put { putString("nick", v.trim().take(12)) }
 
     /** 둥둥 모드에서 서는 자리. 세로 화면과 가로 화면을 따로 기억한다. x, y: 발 위치(화면 비율), size: 키(dp) */
@@ -34,6 +37,12 @@ class Prefs(c: Context) {
     var hideLand: Boolean get() = sp.getBoolean("hideLand", false); set(v) = put { putBoolean("hideLand", v) }
     /** Claude 를 열 때 뽀뽀 */
     var kiss: Boolean get() = sp.getBoolean("kiss", true); set(v) = put { putBoolean("kiss", v) }
+    /** Gemini 를 열 때 화면 넘기기 */
+    var swipe: Boolean get() = sp.getBoolean("swipe", true); set(v) = put { putBoolean("swipe", v) }
+    /** 지금 나와 있는 사람이 자기 앱을 열 때 화면까지 튀어나오는지 */
+    val leap: Boolean get() = if (who == Who.GEM) swipe else kiss
+    /** 지금 신발을 신고 있는지 */
+    val shod: Boolean get() = shoes || !who.barefoot
 
     /** 붙잡아 둔 포즈. 0 알아서, 1~ 준비된 포즈, 100~ 직접 만든 포즈. poseBox 는 그 포즈가 차지하는 폭과 높이 */
     var pose: Int get() = sp.getInt("pose", 0); set(v) = put { putInt("pose", v) }

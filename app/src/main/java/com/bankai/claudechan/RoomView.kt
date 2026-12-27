@@ -31,8 +31,13 @@ class RoomView(ctx: Context) : View(ctx) {
     private val day = Look("#FCF5EC", "#F7E8DA", "#A9D3E6", "#F7F0DE", "#E8CFB7", "#DBB999", "#FFFDF9", "#B9CDB0", "#93B395", .30f)
     private val dusk = Look("#FAE5D5", "#F2CAB0", "#E97C52", "#FBD293", "#D9AB88", "#C4906E", "#FFF6EC", "#B98873", "#94685E", .30f)
     private val night = Look("#4A3F4E", "#705759", "#1B2140", "#55497A", "#6E524D", "#573F3C", "#CDB9AE", "#39355A", "#2A2848", 0f)
-    private val look get() = when (hour) { in 5..7 -> dawn; in 8..16 -> day; 17, 18 -> dusk; else -> night }
-    val dark get() = look === night
+    // 제미짱의 방: 벽과 바닥이 차가운 색. 창밖은 같은 하늘
+    private val dawnC = Look("#EEF0FA", "#DCE0F3", "#C9A6C8", "#F7DFD6", "#C3CAE3", "#A9B3D3", "#FCFDFF", "#B4B4CB", "#8F95B4", .22f)
+    private val dayC = Look("#F2F5FD", "#DFE7F9", "#9CC9F0", "#EEF4FB", "#C6D2EC", "#AEBDE0", "#FFFFFF", "#A9C3CF", "#83A6BA", .34f)
+    private val duskC = Look("#E6E3F6", "#C9C6EA", "#B77BB4", "#F8C9B0", "#ABB0D8", "#8F95C4", "#F8F7FF", "#8D7FA8", "#6D648F", .28f)
+    private val nightC = Look("#2B3150", "#414A73", "#10163A", "#3B4483", "#3F476C", "#2F3656", "#B4BEDD", "#262C55", "#1B2045", 0f)
+    private val look get() = if (Who.now == Who.GEM) when (hour) { in 5..7 -> dawnC; in 8..16 -> dayC; 17, 18 -> duskC; else -> nightC } else when (hour) { in 5..7 -> dawn; in 8..16 -> day; 17, 18 -> dusk; else -> night }
+    val dark get() = look === night || look === nightC
 
     private val pt = Paint(Paint.ANTI_ALIAS_FLAG); private val path = Path(); private val clip = Path(); private val r = RectF()
 
@@ -68,9 +73,9 @@ class RoomView(ctx: Context) : View(ctx) {
         }
         // 깔개
         val x = w * stand; val rw = w * .36f; val rh = rw * .22f
-        r.set(x - rw, foot - rh, x + rw, foot + rh); c.drawOval(r, solid(mix(C.orange, k.floor1, if (dark) .55f else .38f)))
-        pt.style = Paint.Style.STROKE; pt.color = mix(k.frame, C.orange, .25f); pt.strokeWidth = dp(2).toFloat(); pt.alpha = 200; r.inset(rw * .09f, rh * .13f); c.drawOval(r, pt)
-        if (dark) { pt.style = Paint.Style.FILL; pt.color = Color.BLACK; pt.shader = RadialGradient(x, h * .42f, h * .46f, 0x4DFFC58A, 0x00FFC58A, Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, h, pt); pt.shader = null }
+        r.set(x - rw, foot - rh, x + rw, foot + rh); c.drawOval(r, solid(mix(C.accent, k.floor1, if (dark) .55f else .38f)))
+        pt.style = Paint.Style.STROKE; pt.color = mix(k.frame, C.accent, .25f); pt.strokeWidth = dp(2).toFloat(); pt.alpha = 200; r.inset(rw * .09f, rh * .13f); c.drawOval(r, pt)
+        if (dark) { pt.style = Paint.Style.FILL; pt.color = Color.BLACK; pt.shader = RadialGradient(x, h * .42f, h * .46f, (if (Who.now == Who.GEM) 0x4D8FB4FF else 0x4DFFC58A), (if (Who.now == Who.GEM) 0x008FB4FF else 0x00FFC58A), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, h, pt); pt.shader = null }
     }
 
     private fun outside(c: Canvas, k: Look, l: Float, t: Float, rr: Float, b: Float) {
@@ -82,8 +87,8 @@ class RoomView(ctx: Context) : View(ctx) {
             val mx = l + w * .74f; val my = t + h * .27f; val mr = w * .062f; val a = if (grey > .4f) .35f else 1f
             path.rewind(); path.addCircle(mx, my, mr, Path.Direction.CW); val cut = Path().apply { addCircle(mx + mr * .48f, my - mr * .26f, mr * .92f, Path.Direction.CW) }; path.op(cut, Path.Op.DIFFERENCE); c.drawPath(path, solid(Color.parseColor("#FCEBC4"), a))
         } else if (grey < .5f) {
-            val sx = l + w * .76f; val sy = t + h * (if (k === day) .22f else .50f); val sr = w * .075f; pt.style = Paint.Style.FILL; pt.color = Color.BLACK
-            pt.shader = RadialGradient(sx, sy, sr * 3.4f, 0x88FFF3D0.toInt(), 0x00FFF3D0, Shader.TileMode.CLAMP); c.drawCircle(sx, sy, sr * 3.4f, pt); c.drawCircle(sx, sy, sr, solid(Color.parseColor(if (k === day) "#FFF6DC" else "#FFE2A8"), if (grey > 0) .6f else 1f))
+            val sx = l + w * .76f; val sy = t + h * (if (k === day || k === dayC) .22f else .50f); val sr = w * .075f; pt.style = Paint.Style.FILL; pt.color = Color.BLACK
+            pt.shader = RadialGradient(sx, sy, sr * 3.4f, 0x88FFF3D0.toInt(), 0x00FFF3D0, Shader.TileMode.CLAMP); c.drawCircle(sx, sy, sr * 3.4f, pt); c.drawCircle(sx, sy, sr, solid(Color.parseColor(if (k === day || k === dayC) "#FFF6DC" else "#FFE2A8"), if (grey > 0) .6f else 1f))
         }
         val ca = if (dark) .14f else if (grey > 0) .60f else .74f
         cloud(c, l + w * .15f, t + h * .34f, w * .20f, ca); cloud(c, l + w * .84f, t + h * .47f, w * .24f, ca * .9f); if (grey > 0) { cloud(c, l + w * .55f, t + h * .26f, w * .30f, ca); cloud(c, l + w * .34f, t + h * .52f, w * .26f, ca * .8f) }

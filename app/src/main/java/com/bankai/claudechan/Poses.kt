@@ -20,7 +20,7 @@ object Poses {
 
     private fun file(c: Context) = File(c.filesDir, "poses.json")
     fun picture(c: Context, id: Int) = File(c.filesDir, "pose_$id.png")
-    fun thumb(c: Context, id: Int): Bitmap? = if (id >= MINE) BitmapFactory.decodeFile(picture(c, id).path) else c.resources.getIdentifier("pose_$id", "drawable", c.packageName).let { if (it == 0) null else BitmapFactory.decodeResource(c.resources, it, BitmapFactory.Options().apply { inScaled = false }) }
+    fun thumb(c: Context, id: Int): Bitmap? = if (id >= MINE) BitmapFactory.decodeFile(picture(c, id).path) else c.resources.getIdentifier((if (Who.now == Who.GEM) "gpose_" else "pose_") + id, "drawable", c.packageName).let { if (it == 0) null else BitmapFactory.decodeResource(c.resources, it, BitmapFactory.Options().apply { inScaled = false }) }
 
     @Synchronized fun mine(c: Context): List<Item> = try {
         val a = JSONArray(file(c).readText()); (0 until a.length()).map { i -> val o = a.getJSONObject(i); val v = o.getJSONArray("v"); Item(o.getInt("id"), o.getString("name"), FloatArray(v.length()) { v.getDouble(it).toFloat() }) }
@@ -35,9 +35,10 @@ object Poses {
     @Synchronized fun remove(c: Context, id: Int) { write(c, mine(c).filter { it.id != id }); picture(c, id).delete() }
 
     /** 지금 정해 둔 포즈를 취하게 함 */
-    fun apply(c: Context, s: Stage, p: Prefs) {
+    fun apply(c: Context, s: Stage, p: Prefs) = s.run(wear(c, p))
+    fun wear(c: Context, p: Prefs): (Long) -> Unit {
         val id = p.pose; val v = if (id >= MINE) mine(c).firstOrNull { it.id == id }?.v else null
-        s.run { n -> if (v != null && v.size == Native.poseSize()) Native.setPose(n, v) else Native.cmd(n, Native.POSE, if (id < MINE) id.toFloat() else 0f, 0f, 0f) }
+        return { n -> if (v != null && v.size == Native.poseSize()) Native.setPose(n, v) else Native.cmd(n, Native.POSE, if (id < MINE) id.toFloat() else 0f, 0f, 0f) }
     }
 
     /** 포즈가 차지하는 폭과 높이를 재서 적어 둠 */
@@ -47,8 +48,9 @@ object Poses {
     fun low(p: Prefs) = p.pose != 0 && room(p).hy < 1.42f
 
     /** 창이 이만큼은 되어야 팔을 뻗어도 잘리지 않음. 동작을 모두 그려 보고 잰 값(기지개만 빼고. Stage.snug). 안드로이드 12부터는 창 안의 빈 곳이 뒤쪽 앱의 손길을 막으므로 바짝 줄임 */
-    private val BASE = Extent(.46f, .48f, 1.84f, .07f, 0f, 1.625f)
+    private val CLAUDE = Extent(.46f, .48f, 1.84f, .07f, 0f, 1.625f); private val GEM = Extent(.46f, .51f, 1.88f, .07f, 0f, 1.625f)
     fun room(p: Prefs): Extent {
+        val BASE = if (p.who == Who.GEM) GEM else CLAUDE
         val b = if (p.pose == 0) null else p.poseBox.split(',').mapNotNull { it.toFloatOrNull() }.takeIf { it.size == 6 }; if (b == null) return BASE
         return Extent(maxOf(BASE.l, b[0] * 1.06f + .02f), maxOf(BASE.r, b[1] * 1.06f + .02f), maxOf(BASE.t, b[2] * 1.04f + .02f), maxOf(BASE.u, b[3] * 1.05f + .03f), b[4], b[5])
     }

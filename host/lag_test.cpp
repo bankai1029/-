@@ -8,7 +8,7 @@
 int main(int argc, char** argv) {
     std::string dir = argc > 1 ? argv[1] : "app/src/main/assets/chara"; int bad = 0;
     auto make = [&](Engine& e, unsigned seed) {
-        if (!e.load([&](const std::string& f, std::vector<uint8_t>& o) { std::ifstream i(dir + "/" + f, std::ios::binary); if (!i) return false; o.assign(std::istreambuf_iterator<char>(i), {}); return true; })) { fprintf(stderr, "모델을 못 읽음\n"); exit(2); }
+        if (!e.load([&](const std::string& f, std::vector<uint8_t>& o) { std::ifstream i(dir + "/" + f, std::ios::binary); if (!i) return false; o.assign(std::istreambuf_iterator<char>(i), {}); return true; }, dir.find("gem") != std::string::npos ? GEM : CLAUDE)) { fprintf(stderr, "모델을 못 읽음\n"); exit(2); }
         e.resize(420, 640); e.place(210, 24, 330); e.seed(seed); for (int k = 0; k < 40; k++) e.update(1 / 30.f);
     };
     // 간격 하나로 계속 돌리기 + 잠깐만 버벅이기. 동작마다, 그리고 시선·들기까지

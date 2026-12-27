@@ -42,7 +42,7 @@ open class Sheet(c: Context, title: String, body: String? = null, scroll: Boolea
 
     fun button(t: String, main: Boolean, close: Boolean = true, f: () -> Unit): Sheet { add(t, main, close, f); return this }
     fun add(t: String, main: Boolean, close: Boolean = true, f: () -> Unit): TextView {
-        val c = context; val r = c.dp(16).toFloat(); val b = c.text(t, 15.5f, if (main) C.paper else C.ink, true).apply { gravity = Gravity.CENTER; background = touchable(round(if (main) C.orange else C.cream, r), r, if (main) 0x33FFFFFF else 0x22D8663F); setOnClickListener { if (close) dismiss(); f() } }
+        val c = context; val r = c.dp(16).toFloat(); val b = c.text(t, 15.5f, if (main) C.paper else C.ink, true).apply { gravity = Gravity.CENTER; background = touchable(round(if (main) C.accent else C.cream, r), r, if (main) 0x33FFFFFF else C.fade(C.accent, 0x22)); setOnClickListener { if (close) dismiss(); f() } }
         box.addView(b, lp(MATCH, c.dp(50)) { topMargin = c.dp(if (main) 18 else 8) }); return b
     }
     fun input(hint: String, value: String, type: Int = InputType.TYPE_CLASS_TEXT): EditText {
@@ -72,7 +72,7 @@ class KeySheet(a: Activity, done: () -> Unit) : Sheet(a, "Gemini 키 넣기", "�
                     // 키 자체가 틀린 게 아니라 인터넷이나 한도 문제면 저장은 해 둠
                     val x = err; val bad = x is TalkError && (x.code in 400..404)
                     if (x == null || !bad) { if (x != null) android.widget.Toast.makeText(a, "저장은 했지만 지금은 확인하지 못했어요 (인터넷이나 사용량 한도)", android.widget.Toast.LENGTH_LONG).show(); if (isShowing) dismiss(); done() }
-                    else { p.key = old; n.setTextColor(C.orange); n.text = "이 키로는 연결되지 않았어요. 앞뒤가 잘리지 않았는지 확인하고 다시 붙여넣어 주세요.\n(구글의 답: ${(x?.message ?: "").take(140)})" }
+                    else { p.key = old; n.setTextColor(C.accent); n.text = "이 키로는 연결되지 않았어요. 앞뒤가 잘리지 않았는지 확인하고 다시 붙여넣어 주세요.\n(구글의 답: ${(x?.message ?: "").take(140)})" }
                 }
             }.start()
         }
@@ -88,7 +88,7 @@ class HistorySheet(a: Activity) : Sheet(a, "대화 기록") {
         if (l.isEmpty()) note("아직 나눈 대화가 없어요.")
         for (s in l) {
             val d = day.format(Date(s.at)); if (d != last) { last = d; box.addView(a.text(d, 12.5f, C.sub).apply { gravity = Gravity.CENTER }, lp(MATCH, WRAP) { topMargin = a.dp(18) }) }
-            box.addView(a.text(s.text, 14.5f, if (s.me) C.paper else C.ink).apply { background = round(if (s.me) C.orange else C.cream, dp(16).toFloat()); setPadding(dp(14), dp(10), dp(14), dp(10)); setTextIsSelectable(true) }, lp(WRAP, WRAP) { topMargin = a.dp(8); gravity = if (s.me) Gravity.END else Gravity.START; if (s.me) leftMargin = a.dp(44) else rightMargin = a.dp(44) })
+            box.addView(a.text(s.text, 14.5f, if (s.me) C.paper else C.ink).apply { background = round(if (s.me) C.accent else C.cream, dp(16).toFloat()); setPadding(dp(14), dp(10), dp(14), dp(10)); setTextIsSelectable(true) }, lp(WRAP, WRAP) { topMargin = a.dp(8); gravity = if (s.me) Gravity.END else Gravity.START; if (s.me) leftMargin = a.dp(44) else rightMargin = a.dp(44) })
         }
         if (l.isNotEmpty()) button("기록 지우기", false) { t.clear() }
         button("닫기", true) {}
@@ -103,7 +103,7 @@ class AppSheet(a: Activity, done: () -> Unit) : Sheet(a, "바로가기에 넣을
         val ad = object : BaseAdapter() {
             override fun getCount() = items.size; override fun getItem(i: Int) = items[i]; override fun getItemId(i: Int) = i.toLong()
             override fun getView(i: Int, v: View?, g: ViewGroup): View {
-                val r = (v as? LinearLayout) ?: a.row { setPadding(0, dp(9), 0, dp(9)); addView(ImageView(a), lp(dp(36), dp(36))); addView(a.text("", 15f), lp(0, WRAP, 1f) { leftMargin = dp(14) }); addView(a.text("", 13f, C.orange, true), lp(WRAP, WRAP)) }
+                val r = (v as? LinearLayout) ?: a.row { setPadding(0, dp(9), 0, dp(9)); addView(ImageView(a), lp(dp(36), dp(36))); addView(a.text("", 15f), lp(0, WRAP, 1f) { leftMargin = dp(14) }); addView(a.text("", 13f, C.accent, true), lp(WRAP, WRAP)) }
                 val (k, n) = items[i]; (r.getChildAt(0) as ImageView).setImageDrawable(icons.getOrPut(k) { Launch.icon(a, k) }); (r.getChildAt(1) as TextView).text = n; (r.getChildAt(2) as TextView).text = if (k in on) "넣음" else ""; return r
             }
         }

@@ -1,6 +1,6 @@
 // 데스크톱에서 같은 엔진을 돌려 그림으로 확인하는 도구
-// 사용: chara <assets/chara> <out.png|frames-dir> <스크립트...>
-//   스크립트 단어: size W H | place X Y PPM | bg R G B | cols N | step S (S초 진행) | shot | film N FPS | cut (투명 PNG) | act N | mood N S T | look X Y S | pat X | unpat | grab | drop | shove X Y | shoes 0/1 | say 모음열 | sleep 0/1 | morph i v | seed N | energy E
+// 사용: chara <assets/chara 또는 assets/gem> <out.png|frames-dir> <스크립트...>
+//   스크립트 단어: size W H | place X Y PPM | bg R G B | cols N | step S (S초 진행) | shot | film N FPS | reveal | cut (투명 PNG) | act N | mood N S T | look X Y S | pat X | unpat | grab | drop | shove X Y | shoes 0/1 | say 모음열 | sleep 0/1 | morph i v | seed N | energy E
 #include "../app/src/main/cpp/engine.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -21,12 +21,12 @@ int main(int argc, char** argv) {
     EGLint a, b; if (!eglInitialize(d, &a, &b)) { fprintf(stderr, "egl init 실패\n"); return 1; } eglBindAPI(EGL_OPENGL_ES_API);
     EGLint ca[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE}; EGLConfig cf; EGLint n = 0; eglChooseConfig(d, ca, &cf, 1, &n);
     EGLint xa[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}; EGLContext cx = eglCreateContext(d, n ? cf : nullptr, EGL_NO_CONTEXT, xa); eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, cx);
-    Engine e; if (!e.load([&](const std::string& f, std::vector<uint8_t>& o) { std::ifstream i(dir + "/" + f, std::ios::binary); if (!i) return false; o.assign(std::istreambuf_iterator<char>(i), {}); return true; })) return 1;
+    Engine e; if (!e.load([&](const std::string& f, std::vector<uint8_t>& o) { std::ifstream i(dir + "/" + f, std::ios::binary); if (!i) return false; o.assign(std::istreambuf_iterator<char>(i), {}); return true; }, dir.find("gem") != std::string::npos ? GEM : CLAUDE)) return 1;
     int W = 420, H = 640, cols = 6; float bg[3] = {.875f, .89f, .918f}, ox = 210, oy = 24, ppm = 330; std::vector<std::vector<uint8_t>> shots; e.glInit(4096);
     unsigned fbo[2] = {}, rb[4] = {}; auto target = [&] {
         if (fbo[0]) { glDeleteFramebuffers(2, fbo); glDeleteRenderbuffers(3, rb); } glGenFramebuffers(2, fbo); glGenRenderbuffers(3, rb);
         for (int i = 0; i < 2; i++) { glBindFramebuffer(GL_FRAMEBUFFER, fbo[i]); glBindRenderbuffer(GL_RENDERBUFFER, rb[i]); if (i) glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, W, H); else glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb[i]);
-            if (!i) { glBindRenderbuffer(GL_RENDERBUFFER, rb[2]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rb[2]); } } };
+            if (!i) { glBindRenderbuffer(GL_RENDERBUFFER, rb[2]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH24_STENCIL8, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, rb[2]); } } };
     auto grab = [&] { e.resize(W, H); e.place(ox, oy, ppm); glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]); glColorMask(1, 1, 1, 1); e.draw(true); glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo[0]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo[1]); glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo[1]); std::vector<uint8_t> p(W * H * 4), o(W * H * 3); glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, p.data());
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) for (int c = 0; c < 3; c++) { const uint8_t* q = &p[((H - 1 - y) * W + x) * 4]; float v = q[c] + (255 - q[3]) * bg[c]; o[(y * W + x) * 3 + c] = (uint8_t)std::min(255.f, v + .5f); } return o; };
@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
     for (int i = 3; i < argc; i++) { std::string c = argv[i];
         if (c == "size") { W = num(i); H = num(i); target(); } else if (c == "place") { ox = num(i); oy = num(i); ppm = num(i); } else if (c == "bg") { for (float& v : bg) v = num(i); } else if (c == "cols") cols = num(i);
         else if (c == "step") step(num(i)); else if (c == "shot") shots.push_back(grab()); else if (c == "act") e.play((int)num(i)); else if (c == "mood") { int m = num(i); float s = num(i), t = num(i); e.mood(m, s, t); }
-        else if (c == "look") { float x = num(i), y = num(i), s = num(i); e.look(x, y, s); } else if (c == "pat") e.pat(true, num(i)); else if (c == "unpat") e.pat(false, 0); else if (c == "grab") e.grab(true); else if (c == "drop") e.grab(false); else if (c == "shove") { float x = num(i), y = num(i); e.shove(x, y); }
+        else if (c == "look") { float x = num(i), y = num(i), s = num(i); e.look(x, y, s); } else if (c == "pat") e.pat(true, num(i)); else if (c == "unpat") e.pat(false, 0); else if (c == "reveal") e.reveal(); else if (c == "grab") e.grab(true); else if (c == "drop") e.grab(false); else if (c == "shove") { float x = num(i), y = num(i); e.shove(x, y); }
         else if (c == "shoes") e.shoes(num(i) > 0); else if (c == "say") e.speak(argv[++i], .1f); else if (c == "sleep") e.sleep(num(i) > 0); else if (c == "seed") e.seed((unsigned)num(i)); else if (c == "energy") e.energy(num(i)); else if (c == "morph") { int k = num(i); e.dbg[k] = num(i); } else if (c == "shadow") e.shadow(num(i)); else if (c == "tint") { float r = num(i), g = num(i), b2 = num(i); e.tint(r, g, b2); }
         else if (c == "pose") e.pose((int)num(i), false); else if (c == "fly") e.fly((int)num(i)); else if (c == "aim") { float a = num(i), b = num(i), r = num(i), q = num(i); e.aim(a, b, r); e.heat(q); } else if (c == "cam") { float a = num(i), b = num(i); e.camera(a, b); } else if (c == "edit") { bool on = num(i) > 0; e.edit(on, num(i)); }
         else if (c == "drag") { int h = num(i); float x = num(i), y = num(i), x2 = num(i), y2 = num(i); e.resize(W, H); e.place(ox, oy, ppm); e.drag(h, x, y, true); for (int k = 1; k <= 10; k++) { e.drag(h, x + (x2 - x) * k / 10, y + (y2 - y) * k / 10, false); e.update(1 / 30.f); } }

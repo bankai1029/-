@@ -71,14 +71,16 @@ class BubbleView(ctx: Context, private val maxW: Int) : View(ctx) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.paper }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.deep; style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat(); strokeJoin = Paint.Join.ROUND }
     private val shade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26000000 }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.orange }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.accent }
     private val path = Path(); private val box = RectF()
     private val px = dp(14); private val py = dp(11); private val tw = dp(11); private val lines = 9
 
     init { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
 
-    fun say(s: Speech, instant: Boolean = false) { speech = s; thinking = false; t0 = if (instant) 0 else SystemClock.uptimeMillis(); span = SpannableString(s.text); lay = null; contentDescription = s.text; requestLayout(); invalidate() }
-    fun think() { speech = null; thinking = true; t0 = SystemClock.uptimeMillis(); lay = null; contentDescription = "생각 중"; requestLayout(); invalidate() }
+    /** 지금 나와 있는 사람의 색으로 */
+    private fun tint() { tp.color = C.ink; fill.color = C.paper; edge.color = C.deep; dot.color = C.accent }
+    fun say(s: Speech, instant: Boolean = false) { tint(); speech = s; thinking = false; t0 = if (instant) 0 else SystemClock.uptimeMillis(); span = SpannableString(s.text); lay = null; contentDescription = s.text; requestLayout(); invalidate() }
+    fun think() { tint(); speech = null; thinking = true; t0 = SystemClock.uptimeMillis(); lay = null; contentDescription = "생각 중"; requestLayout(); invalidate() }
     /** 다 안 나왔으면 한 번에 보여 줌 */
     fun hurry(): Boolean { val s = speech ?: return false; if (SystemClock.uptimeMillis() - t0 >= s.ms) return false; t0 = 0; invalidate(); return true }
 
